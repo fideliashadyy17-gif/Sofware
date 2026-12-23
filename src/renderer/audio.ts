@@ -24,7 +24,9 @@ export class Mic {
     const id = get().settings.voice.mic; let stream: MediaStream, ctx: AudioContext | undefined;
     try {
       if (!navigator.mediaDevices) throw new Error('indisponible');
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(id ? { deviceId: { ideal: id } } : {}), channelCount: 1, noiseSuppression: true, autoGainControl: true, echoCancellation: false } });
+      const ask = navigator.mediaDevices.getUserMedia({ audio: { ...(id ? { deviceId: { ideal: id } } : {}), channelCount: 1, noiseSuppression: true, autoGainControl: true, echoCancellation: false } }); let late = false;
+      // Un pilote bloqué ne répond parfois jamais : on n'attend pas indéfiniment, et un micro ouvert trop tard est aussitôt refermé.
+      stream = await new Promise<MediaStream>((r, j) => { const t = setTimeout(() => { late = true; j(new Error('délai')); }, 20_000); ask.then(s => { clearTimeout(t); if (late) s.getTracks().forEach(x => x.stop()); else r(s); }, e => { clearTimeout(t); j(e); }); });
     } catch (e) { throw await mediaError(e, 'microphone'); }
     try {
       ctx = new AudioContext({ sampleRate: RATE }); await ctx.audioWorklet.addModule(worklet); const m = new Mic(stream, ctx), n = new AudioWorkletNode(ctx, 'capture', { numberOfInputs: 1, numberOfOutputs: 0 }), t = stream.getAudioTracks()[0]; m.name = t.label.replace(/\s*\([\da-f]{4}:[\da-f]{4}\)$/i, '');
