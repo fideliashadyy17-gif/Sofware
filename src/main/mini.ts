@@ -15,7 +15,12 @@ export class Mini {
     this.state = old.on && old.ok && old.shortcut !== shortcut ? { ...old, ok: take(old.shortcut) } : { on, shortcut, ok: false }; return false;
   }
   toggle() { if (this.win?.isVisible() && this.win.isFocused()) this.hide(); else this.show(); }
-  hide() { if (this.win && !this.win.isDestroyed()) this.win.hide(); }
+  /** Windows laisse le clavier à une fenêtre cachée : on le rend d'abord au logiciel placé juste dessous. */
+  hide(back = true) {
+    const w = this.win; if (!w || w.isDestroyed()) return;
+    if (back && process.platform === 'win32' && w.isVisible() && w.isFocused()) { w.setAlwaysOnTop(false); w.blur(); }
+    w.hide();
+  }
   show(): void {
     const w = this.win && !this.win.isDestroyed() ? this.win : this.create();
     if (!this.moved) { const a = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, [x] = w.getSize(); w.setPosition(Math.round(a.x + (a.width - x) / 2), Math.round(a.y + a.height * 0.16)); }
@@ -30,6 +35,6 @@ export class Mini {
   destroy() { this.quitting = true; globalShortcut.unregisterAll(); if (this.win && !this.win.isDestroyed()) this.win.destroy(); }
   private create() {
     const w = this.win = new BrowserWindow({ width: 640, height: this.height, minWidth: 460, show: false, frame: false, resizable: true, maximizable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, alwaysOnTop: true, title: 'Agent Studio, mini-fenêtre', backgroundColor: '#ffffff', webPreferences: { preload: this.o.preload, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false } });
-    this.o.prepare(w); w.on('will-move', () => { this.moved = true; }); w.on('close', e => { if (!this.quitting) { e.preventDefault(); w.hide(); } }); void w.loadURL(this.o.url); return w;
+    this.o.prepare(w); w.on('will-move', () => { this.moved = true; }); w.on('close', e => { if (!this.quitting) { e.preventDefault(); this.hide(); } }); void w.loadURL(this.o.url); return w;
   }
 }

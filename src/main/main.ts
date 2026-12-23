@@ -39,7 +39,7 @@ async function start() {
       s.store.config.settings.mini = { on, shortcut }; await s.store.save(); return { mini: m.view(), settings: s.store.config.settings };
     },
     /** Depuis la mini-fenêtre : poursuivre dans la grande. */
-    'window.main': async (g: Goto = {}) => { m.hide(); s.host.focusMain?.(); to(win, 'command', { ...g, name: 'open' }); },
+    'window.main': async (g: Goto = {}) => { s.host.focusMain?.(); m.hide(false); to(win, 'command', { ...g, name: 'open' }); },
   };
   ipcMain.handle('call', async (e, name: string, args: unknown[]) => {
     // Seules les deux pages de l'application peuvent agir, jamais un site affiché dans l'aperçu.
