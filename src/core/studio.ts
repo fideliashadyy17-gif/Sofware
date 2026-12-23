@@ -1,0 +1,151 @@
+import { EventEmitter } from 'node:events';
+import { existsSync, promises as fs } from 'node:fs';
+import path from 'node:path';
+import { strToU8, zipSync } from 'fflate';
+import type { Attachment, ConnectorState, Decision, Events, FileNode, McpServer, ModelRef, PlanTask, Project, Provider, Question, Session, Settings } from '../shared/types';
+import { Agent } from './agent';
+import { Checkpoints } from './checkpoints';
+import { GitHub } from './connectors/github';
+import { Mcp } from './connectors/mcp';
+import { Supabase } from './connectors/supabase';
+import { Vercel } from './connectors/vercel';
+import { Documents } from './docs/manager';
+import { pdfText } from './docs/pdf';
+import type { Host } from './host';
+import { Permissions } from './permissions';
+import { Preview } from './preview';
+import { Llm } from './providers';
+import { Processes, Terminals } from './shell';
+import { Journal, Store, Vault } from './store';
+import { docxText, resolveIn } from './tools';
+import { clip, IGNORED, inside, looksBinary, readJson, realish, StudioError, uid, writeAtomic } from './util';
+import { Voice } from './voice';
+
+export class Studio {
+  private bus = new EventEmitter();
+  store: Store; vault: Vault; journal: Journal; permissions: Permissions; checkpoints: Checkpoints; llm: Llm; agent: Agent; docs: Documents;
+  processes = new Processes((e, d) => this.emit(e, d)); terminals = new Terminals((e, d) => this.emit(e, d));
+  preview = new Preview(id => this.touched(id)); mcp: Mcp; github: GitHub; vercel: Vercel; supabase: Supabase; voice = new Voice(e => this.emit('voice', e));
+  private questions = new Map<string, { q: Question; done: (a: string) => void }>();
+
+  constructor(readonly host: Host, readonly dir: string) {
+    this.store = new Store(dir); this.vault = new Vault(path.join(dir, 'secrets.json'), host);
+    this.journal = new Journal(path.join(dir, 'journal.jsonl'), s => this.vault.redact(s));
+    this.permissions = new Permissions(this.store, this.journal, (e, d) => this.emit(e, d));
+    this.checkpoints = new Checkpoints(path.join(dir, 'sauvegardes'), id => this.emit('changes', { sessionId: id }));
+    this.llm = new Llm(host.fetch); this.docs = new Documents(path.join(dir, 'documents'), host, () => this.store.config.settings, m => this.emit('document', m));
+    this.mcp = new Mcp(host, k => this.vault.get(k), s => this.emit('mcp', s)); const tok = (k: string) => () => { const t = this.vault.get(`conn:${k}`); if (!t) throw new StudioError('connector', 'Service non connecté.', 'Connectez-le dans Réglages › Connecteurs.'); return t; };
+    this.github = new GitHub(host, tok('github')); this.vercel = new Vercel(host, tok('vercel')); this.supabase = new Supabase(host, tok('supabase')); this.agent = new Agent(this);
+  }
+  emit<K extends keyof Events>(k: K, d: Events[K]) { this.bus.emit('*', k, d); }
+  onAny(cb: (k: keyof Events, d: any) => void) { this.bus.on('*', cb); return () => { this.bus.off('*', cb); }; }
+
+  async init() {
+    await this.store.load(); await this.vault.load(); await this.checkpoints.load();
+    if (!this.store.config.projects.length) { const dir = path.join(this.host.documentsDir, 'Agent Studio', 'Espace personnel'); await fs.mkdir(dir, { recursive: true }); this.store.config.projects.push({ id: uid('j'), name: 'Espace personnel', path: dir, instructions: '', memory: [], createdAt: Date.now(), openedAt: Date.now() }); await this.store.save(); }
+    for (const s of this.store.config.mcp) if (s.enabled) void this.mcp.connect(s);
+  }
+  async dispose() { this.agent.stop(); this.voice.stop(); this.processes.stopAll(); this.terminals.closeAll(); this.preview.stopAll(); await Promise.all([this.mcp.closeAll().catch(() => {}), this.store.flushAll().catch(() => {})]); }
+
+  project(id: string): Project { const p = this.store.config.projects.find(x => x.id === id); if (!p) throw new StudioError('project', 'Projet introuvable.'); if (!existsSync(p.path)) throw new StudioError('project', `Le dossier du projet « ${p.name} » n’existe plus.`, p.path); return p; }
+  model(ref: ModelRef) {
+    const provider = this.store.config.providers.find(p => p.id === ref.providerId); if (!provider) throw new StudioError('no_key', 'Aucun modèle sélectionné.', 'Choisissez un modèle dans la barre du haut.');
+    const key = this.vault.get(`key:${provider.id}`); if (!key && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(provider.baseUrl)) throw new StudioError('no_key', this.vault.has(`key:${provider.id}`) ? `La clé ${provider.name} ne peut plus être déchiffrée.` : `Ajoutez votre clé ${provider.name} pour commencer.`, 'Réglages › Modèles : collez votre clé, puis testez la connexion.');
+    return { provider, key: key ?? '', info: provider.models.find(m => m.id === ref.model) };
+  }
+  setPlan(s: Session, plan: PlanTask[]) { s.plan = plan; this.emit('plan', { sessionId: s.id, plan }); this.store.touch(s); }
+  touched(projectId: string) { this.emit('files', { projectId }); }
+  ask(sessionId: string, question: string, options: string[], signal: AbortSignal) {
+    return new Promise<string>((res, rej) => { const q = { id: uid(), sessionId, question, options }; const end = () => { signal.removeEventListener('abort', stop); this.questions.delete(q.id); this.emit('questionDone', { id: q.id }); }; const stop = () => { end(); rej(new StudioError('aborted', 'Arrêté.')); }; signal.addEventListener('abort', stop, { once: true }); this.questions.set(q.id, { q, done: a => { end(); res(a); } }); this.emit('question', q); });
+  }
+  providers(): Provider[] { return this.store.config.providers.map(p => ({ ...p, hasKey: this.vault.has(`key:${p.id}`) })); }
+  connectors(): ConnectorState[] { return (['github', 'vercel', 'supabase'] as const).map(id => ({ id, connected: this.vault.has(`conn:${id}`), account: this.store.config.accounts[id] })); }
+  async folderFor(p: string) { const r = await realish(p); if (r === path.parse(r).root) throw new StudioError('project', 'Choisissez un dossier précis, pas un disque entier.'); return r; }
+}
+
+/** Actions offertes à l'interface. Aucune clé n'est jamais renvoyée. */
+export function createApi(s: Studio) {
+  const save = () => s.store.save(), cfg = () => s.store.config, rootOf = async (id: string) => realish(s.project(id).path);
+  const inProject = async (id: string, p: string) => { const r = await resolveIn(await rootOf(id), p); if (!r.isIn) throw new StudioError('file', 'Ce fichier est en dehors du projet.'); return r; };
+  const userCtx = (sessionId: string | undefined, projectId: string) => ({ sessionId: sessionId || `utilisateur-${projectId}`, projectId, runId: 'utilisateur' });
+  const docRoot = async (id: string) => rootOf((await s.docs.meta(id)).projectId);
+  return {
+    'app.state': async () => ({ version: s.host.version, settings: cfg().settings, providers: s.providers(), projects: cfg().projects, sessions: await s.store.listSessions(), running: s.agent.running(), permissions: s.permissions.list(), questions: [...(s as any).questions.values()].map((x: any) => x.q as Question), connectors: s.connectors(), mcp: cfg().mcp, mcpStates: s.mcp.list(), encryption: s.host.canEncrypt(), windows: process.platform === 'win32' }),
+    'settings.set': async (p: Partial<Settings>) => {
+      const cur = cfg().settings, next = { ...cur, ...p, budget: { ...cur.budget, ...p.budget }, voice: { ...cur.voice, ...p.voice } };
+      for (const k of ['taskUsd', 'monthUsd', 'taskTokens'] as const) if (!(next.budget[k] >= 0)) next.budget[k] = 0; next.maxSteps = Math.min(400, Math.max(5, Math.round(next.maxSteps) || 80));
+      if (next.logo && !/^data:image\/(png|jpeg|webp|gif);base64,/.test(next.logo)) throw new StudioError('logo', 'Format de logo non pris en charge.', 'Utilisez une image PNG ou JPG.'); if (next.logo && next.logo.length > 3_000_000) throw new StudioError('logo', 'Logo trop lourd (2 Mo au maximum).');
+      cfg().settings = next; await save(); return next;
+    },
+    // ── Modèles ──
+    'provider.connect': async (id: string, key: string | undefined, model?: string) => {
+      const p = cfg().providers.find(x => x.id === id); if (!p) throw new StudioError('provider', 'Service inconnu.'); const k = (key ?? '').trim().replace(/^Bearer\s+/i, '') || s.vault.get(`key:${id}`) || ''; if (!k && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(p.baseUrl)) throw new StudioError('no_key', 'Collez d’abord votre clé.');
+      if (/\s/.test(k)) throw new StudioError('key_refused', 'La clé contient un espace ou un retour à la ligne.', 'Copiez-la de nouveau, en entier.');
+      const m = model || (cfg().settings.model.providerId === id ? cfg().settings.model.model : p.models[0]?.id) || ''; const r = await s.llm.test(p, k, m); if (k) await s.vault.set(`key:${id}`, k);
+      const keep = p.builtin ? p.models.filter(x => /auto$/.test(x.id)) : []; const by = new Map([...keep, ...r.models].map(x => [x.id, { ...keep.find(y => y.id === x.id), ...Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined)) } as typeof x])); if (by.size) p.models = [...by.values()]; p.testedAt = Date.now(); await save(); void s.journal.add({ kind: 'connexion', text: `${p.name} : connexion réussie`, result: 'ok' });
+      return { providers: s.providers(), note: r.note, count: r.models.length };
+    },
+    'provider.add': async (p: { name: string; kind: 'openai' | 'anthropic'; baseUrl: string; key: string; model?: string }) => {
+      let u: URL; try { u = new URL(p.baseUrl.trim()); } catch { throw new StudioError('provider', 'Adresse de l’API invalide.', 'Exemple : https://api.exemple.com/v1'); } if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new StudioError('provider', 'L’adresse doit commencer par https://.', 'Sans cela, votre clé circulerait en clair.');
+      const prov = { id: uid('api'), name: p.name.trim() || u.hostname, kind: p.kind, baseUrl: u.href.replace(/\/+$/, ''), models: p.model ? [{ id: p.model.trim() }] : [] }; const key = p.key.trim(); const r = await s.llm.test(prov, key, p.model?.trim() || ''); if (key) await s.vault.set(`key:${prov.id}`, key);
+      if (r.models.length) prov.models = r.models; cfg().providers.push({ ...prov, testedAt: Date.now() }); await save(); return { providers: s.providers(), id: prov.id, note: r.note };
+    },
+    'provider.remove': async (id: string) => { const p = cfg().providers.find(x => x.id === id); if (!p) return s.providers(); await s.vault.delete(`key:${id}`); if (!p.builtin) cfg().providers = cfg().providers.filter(x => x.id !== id); else p.testedAt = undefined; if (cfg().settings.model.providerId === id && !p.builtin) cfg().settings.model = { providerId: 'arena', model: 'arena-auto' }; if (cfg().settings.reviewModel?.providerId === id) cfg().settings.reviewModel = undefined; await save(); return s.providers(); },
+    'model.price': async (id: string, model: string, inPrice: number | undefined, outPrice: number | undefined) => { const m = cfg().providers.find(x => x.id === id)?.models.find(x => x.id === model); if (m) { m.inPrice = inPrice; m.outPrice = outPrice; await save(); } return s.providers(); },
+    'usage.stats': async () => { const u = await s.store.usage(), day = new Date(); day.setHours(0, 0, 0, 0); const byModel: Record<string, { cost: number; tokens: number; unpriced: number }> = {}, days: Record<string, number> = {}; for (const x of u) { const m = (byModel[x.model] ??= { cost: 0, tokens: 0, unpriced: 0 }); m.cost += x.cost; m.tokens += x.input + x.output; m.unpriced += x.unpriced; const d = new Date(x.ts).toLocaleDateString('sv'); days[d] = (days[d] ?? 0) + x.input + x.output; } return { today: u.filter(x => x.ts >= day.getTime()).reduce((n, x) => n + x.cost, 0), month: await s.store.monthCost(), total: u.reduce((n, x) => n + x.cost, 0), tokens: u.reduce((n, x) => n + x.input + x.output, 0), unpriced: u.reduce((n, x) => n + x.unpriced, 0), byModel, days }; },
+    // ── Projets ──
+    'project.create': async (name: string, folder?: string) => { const n = name.trim().replace(/[<>:"/\\|?*\x00-\x1f]/g, ' ').trim() || 'Nouveau projet'; const dir = folder ? await s.folderFor(folder) : path.join(s.host.documentsDir, 'Agent Studio', n); const same = cfg().projects.find(p => path.resolve(p.path) === path.resolve(dir)); if (same) return same; await fs.mkdir(dir, { recursive: true }); const p: Project = { id: uid('j'), name: n, path: dir, instructions: '', memory: [], createdAt: Date.now(), openedAt: Date.now() }; cfg().projects.push(p); await save(); return p; },
+    'project.pickFolder': () => s.host.pickFolder(),
+    'project.update': async (id: string, x: Partial<Pick<Project, 'name' | 'instructions' | 'memory' | 'openedAt'>>) => { const p = cfg().projects.find(q => q.id === id); if (!p) throw new StudioError('project', 'Projet introuvable.'); for (const k of ['name', 'instructions', 'memory', 'openedAt'] as const) if (x[k] !== undefined) (p as any)[k] = x[k]; await save(); return p; },
+    /** Retire le projet de la liste ; ses fichiers restent sur le disque. */
+    'project.remove': async (id: string) => { s.preview.stop(id); cfg().projects = cfg().projects.filter(p => p.id !== id); cfg().grants = cfg().grants.filter(g => g.projectId !== id); await save(); return cfg().projects; },
+    // ── Discussions ──
+    'session.create': async (projectId: string) => { s.project(projectId); const x: Session = { id: uid('s'), projectId, title: 'Nouvelle discussion', createdAt: Date.now(), updatedAt: Date.now(), items: [], llm: [], plan: [], usage: { input: 0, output: 0, cost: 0, unpriced: 0 } }; await s.store.addSession(x); return s.store.meta(x); },
+    'session.get': async (id: string) => { const { llm: _, ...x } = await s.store.session(id); return x; },
+    'session.rename': async (id: string, title: string) => { const x = await s.store.session(id); x.title = title.trim().slice(0, 100) || x.title; await s.store.flush(x); return s.store.meta(x); },
+    'session.remove': async (id: string) => { s.agent.stop(id); for (let i = 0; i < 50 && s.agent.running().includes(id); i++) await new Promise(r => setTimeout(r, 50)); await s.store.removeSession(id); },
+    'agent.send': async (id: string, text: string, attachments: Attachment[] = []) => { if (!text.trim() && !attachments.length) throw new StudioError('empty', 'Écrivez un message.'); s.model(cfg().settings.model); if (s.agent.running().includes(id)) throw new StudioError('busy', 'Une tâche est déjà en cours dans cette discussion.'); void s.agent.start(id, text, attachments).catch(e => console.error('[agent]', s.vault.redact(String(e?.stack ?? e)))); },
+    'agent.stop': async (id?: string) => { s.agent.stop(id); },
+    'permission.answer': async (id: string, d: Decision) => { s.permissions.answer(id, d); },
+    'question.answer': async (id: string, a: string) => { (s as any).questions.get(id)?.done(a); },
+    'attachment.read': async (name: string, base64: string): Promise<Attachment> => { const b = Buffer.from(base64, 'base64'), ext = path.extname(name).toLowerCase(); if (ext === '.pdf') return { name, kind: 'text', mime: 'text/plain', data: clip(await pdfText(b).catch(() => { throw new StudioError('file', `« ${name} » est illisible ou protégé.`); }), 80_000) }; if (ext === '.docx') return { name, kind: 'text', mime: 'text/plain', data: clip(docxText(b), 80_000) }; if (looksBinary(b)) throw new StudioError('file', `« ${name} » ne peut pas être lu.`, 'Formats acceptés : images, PDF, Word (.docx), texte et code.'); return { name, kind: 'text', mime: 'text/plain', data: clip(b.toString('utf8'), 80_000) }; },
+    // ── Autorisations et journal ──
+    'grants.list': async () => cfg().grants, 'grants.revoke': async (id: string) => { await s.permissions.revoke(id); return cfg().grants; }, 'journal.list': async () => s.journal.list(),
+    // ── Fichiers ──
+    'files.list': async (projectId: string, dir: string): Promise<FileNode[]> => { const r = await inProject(projectId, dir || '.'); const out: FileNode[] = []; for (const e of await fs.readdir(r.abs, { withFileTypes: true })) { if (IGNORED.has(e.name) && e.name !== 'dist' && e.name !== 'build' && e.name !== 'out') continue; out.push({ name: e.name, path: (r.rel === '.' ? '' : r.rel + '/') + e.name, dir: e.isDirectory() }); } return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, 'fr', { numeric: true })).slice(0, 2000); },
+    'files.read': async (projectId: string, p: string) => { const r = await inProject(projectId, p), st = await fs.stat(r.abs); if (st.size > 20_000_000) throw new StudioError('file', 'Fichier trop lourd pour être affiché.'); const b = await fs.readFile(r.abs), ext = path.extname(p).toLowerCase(), img = ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' } as any)[ext]; if (img) return { kind: 'image' as const, data: `data:${img};base64,${b.toString('base64')}` }; if (ext === '.pdf') return { kind: 'pdf' as const, data: b.toString('base64') }; if (looksBinary(b) || b.length > 2_000_000) return { kind: 'binary' as const, data: '' }; return { kind: 'text' as const, data: b.toString('utf8') }; },
+    'files.write': async (projectId: string, p: string, content: string, sessionId?: string) => { const r = await inProject(projectId, p); await s.checkpoints.around(userCtx(sessionId, projectId), [r.abs], 'utilisateur', () => writeAtomic(r.abs, content)); s.touched(projectId); },
+    'files.import': async (projectId: string, name: string, base64: string) => { const r = await inProject(projectId, path.basename(name)); if (existsSync(r.abs)) throw new StudioError('file', `« ${name} » existe déjà dans le projet.`); await writeAtomic(r.abs, Buffer.from(base64, 'base64')); s.touched(projectId); },
+    'files.open': async (projectId: string, p: string) => { const r = await inProject(projectId, p); await s.host.openPath(r.abs); }, 'files.reveal': async (projectId: string, p: string) => { const r = await inProject(projectId, p); s.host.showInFolder(r.abs); },
+    // ── Modifications ──
+    'changes.list': async (sessionId: string) => s.checkpoints.list(sessionId), 'changes.view': (id: string) => s.checkpoints.contents(id),
+    'changes.toggle': async (id: string, force = false) => { const c = s.checkpoints.get(id); await s.checkpoints.toggle(id, await rootOf(c.projectId), force); s.touched(c.projectId); void s.journal.add({ kind: 'annulation', projectId: c.projectId, sessionId: c.sessionId, text: `${c.undone ? 'Annulé' : 'Rétabli'} : ${c.path}`, result: 'ok' }); },
+    'changes.undoAll': async (sessionId: string, runId: string | null) => { const x = await s.store.session(sessionId); const r = await s.checkpoints.undoRun(sessionId, runId, await rootOf(x.projectId)); s.touched(x.projectId); void s.journal.add({ kind: 'annulation', projectId: x.projectId, sessionId, text: `${r.undone} modification(s) annulée(s)`, result: 'ok' }); return r; },
+    // ── Aperçu, processus, terminal ──
+    'preview.start': async (projectId: string) => s.preview.start(projectId, await rootOf(projectId)), 'preview.external': async (url: string) => { if (!/^https?:\/\//.test(url)) throw new StudioError('url', 'Adresse invalide.'); await s.host.openExternal(url); },
+    'proc.list': async (projectId: string) => [...s.processes.list.values()].filter(p => p.projectId === projectId).map(p => ({ ...s.processes.view(p), log: p.log })), 'proc.stop': async (id: string) => { s.processes.stop(id); },
+    'term.open': async (projectId: string, cols: number, rows: number) => s.terminals.open(await rootOf(projectId), cols, rows), 'term.write': async (id: string, d: string) => { s.terminals.write(id, d); }, 'term.resize': async (id: string, c: number, r: number) => { s.terminals.resize(id, c, r); }, 'term.close': async (id: string) => { s.terminals.close(id); },
+    // ── Documents ──
+    'docs.list': (projectId: string) => s.docs.list(projectId), 'docs.get': async (id: string) => ({ meta: await s.docs.meta(id), sections: (await s.docs.spec(id)).sections.map(x => ({ id: x.id, title: x.title, level: x.level ?? 1 })) }),
+    'docs.html': async (id: string, o: { version?: number; answers: boolean }) => s.docs.html(id, await docRoot(id), o), 'docs.compare': (id: string, a: number, b: number) => s.docs.compare(id, a, b),
+    'docs.restore': async (id: string, n: number) => { const r = await s.docs.restore(id, n, await docRoot(id), 'Documents'); s.touched(r.meta.projectId); return r.meta; }, 'docs.remove': (id: string) => s.docs.remove(id),
+    'docs.pdf': async (id: string, n: number, answers: boolean) => { const v = (await s.docs.meta(id)).versions.find(x => x.n === n), pdfs = (v?.files ?? []).filter(f => f.endsWith('.pdf')), f = answers ? pdfs[1] : pdfs[0]; if (!f || !existsSync(f)) throw new StudioError('doc', 'Ce PDF n’existe plus sur le disque.', 'Revenez à cette version pour le recréer.'); return (await fs.readFile(f)).toString('base64'); },
+    'docs.openFile': async (id: string, f: string) => { if (!(await s.docs.meta(id)).versions.some(v => v.files.includes(f))) throw new StudioError('doc', 'Fichier inconnu.'); if (!existsSync(f)) throw new StudioError('doc', 'Ce fichier a été déplacé ou supprimé.'); await s.host.openPath(f); },
+    'docs.revise': async (o: { docId: string; sections: string[] | null; remarks: string; selection?: string; sessionId?: string }) => { const m = await s.docs.meta(o.docId); s.model(cfg().settings.model); if (!o.remarks.trim()) throw new StudioError('empty', 'Écrivez vos remarques.'); let sid = o.sessionId ?? m.sessionId; const ok = sid && (await s.store.session(sid).then(x => x.projectId === m.projectId, () => false)); if (!ok) { const x: Session = { id: uid('s'), projectId: m.projectId, title: `Reprise : ${m.title}`, createdAt: Date.now(), updatedAt: Date.now(), items: [], llm: [], plan: [], usage: { input: 0, output: 0, cost: 0, unpriced: 0 } }; await s.store.addSession(x); s.emit('session', s.store.meta(x)); sid = x.id; } if (s.agent.running().includes(sid!)) throw new StudioError('busy', 'Une tâche est déjà en cours dans cette discussion.'); void s.agent.start(sid!, o.remarks, [], { doc: { id: o.docId, sections: o.sections, selection: o.selection } }).catch(e => console.error('[agent]', s.vault.redact(String(e?.stack ?? e)))); return sid!; },
+    // ── Connecteurs ──
+    'connector.connect': async (id: 'github' | 'vercel' | 'supabase', token: string) => { const t = token.trim(); if (!t) throw new StudioError('no_key', 'Collez d’abord votre jeton.'); const C = { github: GitHub, vercel: Vercel, supabase: Supabase }[id]; if (!C) throw new StudioError('connector', 'Service inconnu.'); const live = s[id] as any, probe = new C(s.host, () => t, live.base); cfg().accounts[id] = await probe.me(); await s.vault.set(`conn:${id}`, t); await save(); return s.connectors(); },
+    'connector.disconnect': async (id: 'github' | 'vercel' | 'supabase') => { await s.vault.delete(`conn:${id}`); delete cfg().accounts[id]; await save(); return s.connectors(); },
+    'mcp.save': async (m: Omit<McpServer, 'id' | 'envKeys'> & { id?: string; token?: string; env?: Record<string, string> }) => { if (!m.name.trim()) throw new StudioError('mcp', 'Donnez un nom à ce connecteur.'); const id = m.id ?? uid('m'); if (m.token) await s.vault.set(`mcp:${id}:token`, m.token); for (const [k, v] of Object.entries(m.env ?? {})) await s.vault.set(`mcp:${id}:env:${k}`, v); const x: McpServer = { id, name: m.name.trim(), transport: m.transport, command: m.command?.trim(), args: m.args, url: m.url?.trim(), enabled: true, envKeys: Object.keys(m.env ?? {}) }; cfg().mcp = [...cfg().mcp.filter(q => q.id !== id), x]; await save(); void s.journal.add({ kind: 'connecteur', text: `Connecteur MCP ajouté : ${x.name} (${x.transport === 'http' ? x.url : [x.command, ...(x.args ?? [])].join(' ')})`, result: 'info' }); const state = await s.mcp.connect(x); return { servers: cfg().mcp, state }; },
+    'mcp.toggle': async (id: string, on: boolean) => { const x = cfg().mcp.find(q => q.id === id); if (!x) return cfg().mcp; x.enabled = on; await save(); if (on) await s.mcp.connect(x); else await s.mcp.disconnect(id); return cfg().mcp; },
+    'mcp.remove': async (id: string) => { await s.mcp.disconnect(id); const x = cfg().mcp.find(q => q.id === id); for (const k of [`mcp:${id}:token`, ...(x?.envKeys ?? []).map(e => `mcp:${id}:env:${e}`)]) if (s.vault.has(k)) await s.vault.delete(k); cfg().mcp = cfg().mcp.filter(q => q.id !== id); await save(); return cfg().mcp; },
+    // ── Voix ──
+    'voice.start': async () => s.voice.start(cfg().settings.voice.lang), 'voice.stop': async () => s.voice.stop(),
+    'voice.transcribe': async (base64: string, mime: string) => { const v = cfg().settings.voice, p = cfg().providers.find(x => x.id === v.providerId); if (!p) throw new StudioError('voice', 'Choisissez d’abord un service de transcription dans Réglages › Voix.'); const f = new FormData(); f.append('file', new Blob([Buffer.from(base64, 'base64')], { type: mime }), mime.includes('wav') ? 'voix.wav' : 'voix.webm'); f.append('model', v.model); f.append('language', v.lang.slice(0, 2)); let r: Response; try { r = await s.host.fetch(p.baseUrl.replace(/\/+$/, '') + '/audio/transcriptions', { method: 'POST', headers: { authorization: `Bearer ${s.vault.get(`key:${p.id}`) ?? ''}` }, body: f, signal: AbortSignal.timeout(60_000) }); } catch { throw new StudioError('network', `Connexion à ${p.name} impossible.`, 'Vérifiez votre connexion Internet.'); } if (!r.ok) { const { httpError } = await import('./providers'); throw httpError(p, r.status, await r.text()); } return String(((await r.json()) as any).text ?? '').trim(); },
+    // ── Données ──
+    /** Sauvegarde complète, sans aucune clé. */
+    'data.export': async () => { const f = await s.host.saveAs(`agent-studio-sauvegarde-${new Date().toLocaleDateString('sv')}.zip`); if (!f) return null; await s.store.flushAll(); const z: Record<string, Uint8Array> = {}; const walk = async (d: string) => { for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) { const p = path.join(d, e.name), rel = path.relative(s.dir, p).split(path.sep).join('/'); if (e.isDirectory()) { if (['sessions', 'documents', 'sauvegardes'].includes(rel.split('/')[0])) await walk(p); } else if (/^(config\.json|sessions\.json|usage\.jsonl|journal\.jsonl)$/.test(rel) || /^(sessions|documents|sauvegardes)\//.test(rel)) z[rel] = new Uint8Array(await fs.readFile(p)); } }; await walk(s.dir); z['LISEZ-MOI.txt'] = strToU8('Sauvegarde Agent Studio. Les clés API ne sont pas incluses.'); await writeAtomic(f, Buffer.from(zipSync(z, { level: 6 }))); return f; },
+    'data.openFolder': async () => s.host.openPath(s.dir),
+  };
+}
+export type Api = ReturnType<typeof createApi>;
+export const internals = { inside, readJson };

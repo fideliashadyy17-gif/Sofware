@@ -1,0 +1,30 @@
+appId: studio.agent.app
+productName: Agent Studio
+copyright: Agent Studio
+directories: { output: dist, buildResources: resources }
+files: [out/main/**, out/ui/**, package.json]
+asar: true
+npmRebuild: false
+electronLanguages: [fr, en-US]
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: resources/icon.png
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Agent Studio
+  installerLanguages: [fr_FR, en_US]
+  # Désinstaller ou mettre à jour ne supprime jamais les données de l'utilisateur.
+  deleteAppDataOnUninstall: false
+  artifactName: Agent-Studio-Installation-${version}.${ext}
+publish: { provider: github, owner: fideliashadyy17-gif, repo: Sofware }

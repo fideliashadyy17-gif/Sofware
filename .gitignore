@@ -1,0 +1,13 @@
+node_modules/
+out/
+release/
+*.log
+.DS_Store
+shots/
+src/core/docs/assets.generated.ts
+captures/
+dist2/
+tests/.mcp-*
+dist/
+dist-old/
+dist-next/

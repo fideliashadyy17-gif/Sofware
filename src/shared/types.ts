@@ -1,0 +1,204 @@
+/** Types partagés entre le noyau, Electron et l'interface. */
+export type ProviderKind = 'openai' | 'anthropic';
+
+export interface ModelInfo {
+  id: string;
+  name?: string;
+  /** Prix en dollars par million de jetons. Absent = prix inconnu. */
+  inPrice?: number;
+  outPrice?: number;
+  context?: number;
+}
+
+export interface Provider {
+  id: string;
+  name: string;
+  kind: ProviderKind;
+  baseUrl: string;
+  builtin?: boolean;
+  models: ModelInfo[];
+  hasKey: boolean;
+  /** Dernier test de connexion réussi. */
+  testedAt?: number;
+}
+
+export interface ModelRef { providerId: string; model: string }
+
+export type ThemeId = 'cahier' | 'sousbois' | 'ardoise' | 'nuit' | 'grenat' | 'auto';
+
+export interface Settings {
+  appName: string;
+  logo?: string;
+  theme: ThemeId;
+  reduceMotion: boolean;
+  userName: string;
+  school: string;
+  model: ModelRef;
+  reviewModel?: ModelRef;
+  team: boolean;
+  maxSteps: number;
+  budget: { taskUsd: number; monthUsd: number; taskTokens: number };
+  voice: { engine: 'windows' | 'api'; lang: 'fr-FR' | 'en-US'; providerId?: string; model: string };
+  onboarded: boolean;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  instructions: string;
+  memory: string[];
+  createdAt: number;
+  openedAt: number;
+}
+
+export interface PlanTask { id: string; title: string; status: 'todo' | 'doing' | 'done' }
+
+export interface Attachment {
+  name: string;
+  kind: 'image' | 'text';
+  mime: string;
+  /** base64 pour une image, texte extrait pour un document. */
+  data: string;
+}
+
+export interface Usage { input: number; output: number; cost: number; /** Jetons dont le prix est inconnu. */ unpriced: number }
+
+export type AgentRole = 'main' | 'review';
+
+export type Item =
+  | { id: string; type: 'user'; text: string; attachments?: Attachment[]; ts: number }
+  | { id: string; type: 'assistant'; text: string; streaming?: boolean; role: AgentRole; ts: number }
+  | { id: string; type: 'tool'; name: string; title: string; detail?: string; status: 'running' | 'ok' | 'error' | 'denied'; output?: string; image?: string; role: AgentRole; ts: number; ms?: number }
+  | { id: string; type: 'notice'; level: 'info' | 'warn' | 'error'; text: string; hint?: string; code?: string; url?: string; ts: number }
+  | { id: string; type: 'review'; approved: boolean; text: string; problems: string[]; ts: number }
+  | { id: string; type: 'document'; docId: string; version: number; title: string; ts: number }
+  | { id: string; type: 'summary'; usage: Usage; ms: number; changes: number; ts: number };
+
+export type Part = { type: 'text'; text: string } | { type: 'image'; mime: string; data: string };
+export interface ToolCall { id: string; name: string; args: string }
+export type LlmMessage =
+  | { role: 'user'; content: Part[] }
+  | { role: 'assistant'; text: string; toolCalls: ToolCall[] }
+  | { role: 'tool'; callId: string; name: string; text: string };
+
+export interface Session {
+  id: string;
+  projectId: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  items: Item[];
+  llm: LlmMessage[];
+  plan: PlanTask[];
+  usage: Usage;
+}
+export interface SessionMeta { id: string; projectId: string; title: string; updatedAt: number; cost: number; tokens: number }
+
+export type PermAction = 'read' | 'write' | 'command' | 'app' | 'web' | 'connector';
+export type Danger = 'delete' | 'install' | 'system' | 'publish' | 'database' | 'opaque' | 'sensitive';
+export type Decision = 'once' | 'project' | 'deny';
+
+export interface PermissionRequest {
+  id: string;
+  sessionId: string;
+  projectId: string;
+  action: PermAction;
+  title: string;
+  detail: string;
+  /** Présent = la décision ne peut jamais être mémorisée. */
+  danger?: Danger;
+  key: string;
+  label: string;
+}
+export interface Grant { id: string; projectId: string; action: PermAction; key: string; label: string; createdAt: number }
+
+export interface Question { id: string; sessionId: string; question: string; options: string[] }
+
+export interface JournalEntry { ts: number; sessionId?: string; projectId?: string; kind: string; text: string; result: 'ok' | 'error' | 'denied' | 'info' }
+
+export interface FileChange {
+  id: string; sessionId: string; projectId: string; runId: string; path: string;
+  before: string | null; after: string | null; ts: number; undone: boolean; via: 'outil' | 'commande' | 'utilisateur' | 'terminal';
+}
+
+export interface FileNode { name: string; path: string; dir: boolean; size?: number }
+
+export interface McpServer {
+  id: string; name: string; transport: 'stdio' | 'http'; command?: string; args?: string[]; url?: string; enabled: boolean;
+  envKeys?: string[];
+}
+export interface McpState { id: string; status: 'off' | 'connecting' | 'on' | 'error'; error?: string; tools: { name: string; description?: string; readOnly: boolean }[] }
+
+export interface ConnectorState { id: 'github' | 'vercel' | 'supabase'; connected: boolean; account?: string }
+
+export interface UpdateState { status: 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'error' | 'unsupported'; version?: string; percent?: number; error?: string }
+
+export interface PublicError { code: string; message: string; hint?: string; url?: string }
+
+// ───────────────────────── Documents ─────────────────────────
+export type DocKind = 'myp' | 'manuel' | 'fiche' | 'libre';
+export type Criterion = 'A' | 'B' | 'C' | 'D';
+
+export type Diagram =
+  | { type: 'plot'; functions?: { expr: string; label?: string }[]; points?: { x: number; y: number; label?: string }[]; xRange: [number, number]; yRange: [number, number]; xLabel?: string; yLabel?: string }
+  | { type: 'bar' | 'line' | 'pie'; labels: string[]; series: { name?: string; values: number[] }[]; xLabel?: string; yLabel?: string }
+  | { type: 'geometry'; points: Record<string, [number, number]>; segments?: [string, string, string?][]; polygons?: string[][]; circles?: { center: string; radius: number; label?: string }[]; rightAngles?: [string, string, string][]; angles?: { at: [string, string, string]; label: string }[]; hiddenPoints?: string[] }
+  | { type: 'flow'; nodes: { id: string; label: string; shape?: 'box' | 'round' | 'diamond' }[]; edges: { from: string; to: string; label?: string }[] }
+  | { type: 'svg'; svg: string };
+
+export interface Check { expr: string; expected: string; tolerance?: number }
+
+export interface QuestionPart { label?: string; text: string; marks?: number; lines?: number; answer?: string; marking?: string; checks?: Check[] }
+
+export type Block =
+  | { type: 'text'; text: string }
+  | { type: 'formula'; latex: string; caption?: string }
+  | { type: 'table'; headers: string[]; rows: string[][]; caption?: string }
+  | { type: 'diagram'; diagram: Diagram; caption?: string; width?: number }
+  | { type: 'image'; path: string; caption?: string; width?: number }
+  | { type: 'callout'; style: 'definition' | 'exemple' | 'astuce' | 'attention' | 'info'; title?: string; text: string }
+  | { type: 'question'; criterion?: Criterion; text: string; marks?: number; lines?: number; answer?: string; marking?: string; checks?: Check[]; parts?: QuestionPart[] }
+  | { type: 'pagebreak' };
+
+export interface Section { id: string; title: string; level?: 1 | 2; criterion?: Criterion; blocks: Block[] }
+
+export interface DocSpec {
+  kind: DocKind; lang: 'fr' | 'en'; title: string; subtitle?: string; subject?: string; level?: string;
+  author?: string; school?: string; date?: string; duration?: string; totalMarks?: number;
+  instructions?: string[]; criterionNames?: Partial<Record<Criterion, string>>;
+  cover?: boolean; toc?: boolean; logo?: string; accent?: string;
+  sections: Section[];
+}
+
+export interface DocIssue { level: 'error' | 'warn' | 'info'; where?: string; text: string }
+export interface DocReport { ok: boolean; checked: number; passed: number; pages: number; answerPages?: number; issues: DocIssue[] }
+export interface DocVersion { n: number; ts: number; note: string; files: string[]; report: DocReport }
+export interface DocMeta { id: string; projectId: string; sessionId?: string; title: string; kind: DocKind; lang: 'fr' | 'en'; createdAt: number; updatedAt: number; versions: DocVersion[]; dirty: boolean }
+export interface DocDiff { sectionId: string; title: string; status: 'same' | 'added' | 'removed' | 'changed'; parts: { text: string; op: 'same' | 'add' | 'del' }[] }
+
+/** Événements poussés vers l'interface. */
+export interface Events {
+  item: { sessionId: string; item: Item };
+  delta: { sessionId: string; itemId: string; text: string };
+  session: SessionMeta;
+  plan: { sessionId: string; plan: PlanTask[] };
+  usage: { sessionId: string; usage: Usage; run: Usage };
+  run: { sessionId: string; running: boolean; phase?: string };
+  permission: PermissionRequest;
+  permissionDone: { id: string };
+  question: Question;
+  questionDone: { id: string };
+  changes: { sessionId: string };
+  files: { projectId: string };
+  document: DocMeta;
+  preview: { projectId: string; url: string };
+  proc: { id: string; projectId: string; command: string; running: boolean; url?: string };
+  procData: { id: string; data: string };
+  term: { id: string; data: string };
+  termExit: { id: string };
+  mcp: McpState;
+  voice: { type: 'ready' | 'partial' | 'final' | 'error' | 'end'; text?: string };
+  update: UpdateState;
+  command: { name: string };
+}
