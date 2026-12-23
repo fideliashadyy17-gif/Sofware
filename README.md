@@ -12,6 +12,12 @@ Chaque compte Windows part de zéro : l'installateur ne contient ni nom, ni clé
 
 Vos discussions, documents et réglages sont dans `%APPDATA%\Agent Studio\donnees`. Les mises à jour et la désinstallation n'y touchent pas. Vos projets sont dans `Documents\Agent Studio`.
 
+## Actions, voix et pièces jointes
+
+- **Actions de l'accueil** : créer un examen, créer un site, résumer un audio, corriger un PDF ou une copie d'élève. Elles sont aussi dans la recherche `Ctrl K`.
+- **Dictée** (`Ctrl Maj D`) : au premier clic sur le micro, choisissez comment transcrire. « Précise » se télécharge une fois (190 Mo), puis fonctionne hors ligne. Pour essayer votre micro : **Réglages › Voix**.
+- **Joindre** (trombone) : image, PDF, Word, Excel, dossier, capture d'écran, photo ou audio. Cliquez sur une pièce pour la voir avant l'envoi.
+
 ## Contrôler l'agent
 
 - **Ajouter une API** : une seule case. Le service est reconnu d'après la forme de la clé ; sinon l'application vous demande lequel, sans rien envoyer.

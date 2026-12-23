@@ -52,8 +52,8 @@ jobs:
         env: { WHISPER_EXE: '${{ github.workspace }}/out/voix/rapide/whisper-cli', MODELE: 'small=${{ github.workspace }}/voix/small.bin', VOIX_FR: '${{ github.workspace }}/voix/fr16.wav', VOIX_EN: '${{ github.workspace }}/voix/en16.wav', ATTENDU_FR: 'examen,mathématiques,fonctions', ATTENDU_EN: 'website,school,contact' }
         run: |
           node scripts/build.mjs --harness > /dev/null; set +e
-          node scripts/voice-check.mjs captures > v.log 2>&1; a=$?; node scripts/attach-check.mjs captures > a.log 2>&1; b=$?
-          for f in v a; do echo "::notice title=$f::$(cut -c1-300 $f.log | tr '\n' '~' | sed 's/%/%25/g;s/~/%0A/g')"; done; exit $((a + b))
+          node scripts/voice-check.mjs captures > v.log 2>&1; a=$?; node scripts/attach-check.mjs captures > a.log 2>&1; b=$?; node scripts/actions-check.mjs captures > c.log 2>&1; c=$?
+          for f in v a c; do echo "::notice title=$f::$(cut -c1-300 $f.log | tr '\n' '~' | sed 's/%/%25/g;s/~/%0A/g')"; done; exit $((a + b + c))
       - uses: actions/upload-artifact@v4
         with: { name: voix, path: 'voix/*.wav', retention-days: 3 }
   installateur:

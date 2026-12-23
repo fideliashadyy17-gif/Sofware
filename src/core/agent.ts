@@ -80,7 +80,7 @@ export class Agent {
     try { ss = await this.s.store.session(sessionId); } catch (e) { this.live.delete(sessionId); throw e; }
     const run = zero(), t0 = Date.now(), runId = uid('r');
     ss.llm = Agent.repair(ss.llm);
-    if (!ss.items.length) ss.title = (text.trim() || attachments[0]?.name || 'Nouvelle discussion').replace(/\s+/g, ' ').slice(0, 64);
+    if (!ss.items.length) ss.title = (text.trim().split('\n')[0] || attachments[0]?.name || 'Nouvelle discussion').replace(/\s+/g, ' ').slice(0, 64);
     this.push(ss, { id: uid(), type: 'user', text, attachments: attachments.length ? attachments : undefined, ts: Date.now() }); ss.updatedAt = Date.now();
     const parts = this.parts(text, attachments);
     if (o.doc) parts.unshift({ type: 'text', text: `[Reprise du document ${o.doc.id}] ${o.doc.sections ? `Modifie UNIQUEMENT les sections : ${o.doc.sections.join(', ')}. Toute autre section est verrouillée.` : 'Recommence tout le document selon les remarques.'}${o.doc.selection ? `\nPassage visé : « ${o.doc.selection.slice(0, 2000)} »` : ''}\nLis d’abord le document avec document_read, corrige avec document_write_section, puis appelle document_finalize. Remarques de l’utilisateur :` });

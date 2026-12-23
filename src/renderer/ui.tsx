@@ -8,7 +8,7 @@ export function Icon({ label, children, className = '', ...p }: ButtonHTMLAttrib
 
 export function Modal({ title, onClose, children, wide, footer }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null), id = useId(), close = useRef(onClose); close.current = onClose;
-  useEffect(() => { const d = ref.current!; const back = document.activeElement as HTMLElement | null; d.showModal(); return () => { d.close(); back?.focus?.(); }; }, []);
+  useEffect(() => { const d = ref.current!; const back = document.activeElement as HTMLElement | null; d.showModal(); /* sinon la croix serait choisie, et la touche Espace fermerait la fenêtre */ d.querySelector<HTMLElement>('[data-focus]')?.focus(); return () => { d.close(); back?.focus?.(); }; }, []);
   return <dialog ref={ref} aria-labelledby={id} className={`modal ${wide ? 'wide' : ''}`} onCancel={e => { e.preventDefault(); close.current(); }} onMouseDown={e => { if (e.target === ref.current) close.current(); }}>
     <motion.div className="modal-in" initial={{ opacity: 0, y: 14, scale: 0.985 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.2, ease: [0.2, 0.8, 0.2, 1] }}>
       <header><h2 id={id}>{title}</h2><Icon label="Fermer" onClick={onClose}><X size={18} /></Icon></header><div className="modal-body">{children}</div>{footer && <footer>{footer}</footer>}
