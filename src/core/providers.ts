@@ -1,10 +1,13 @@
 import type { LlmMessage, ModelInfo, Part, Provider, ToolCall } from '../shared/types';
+import { chatModels, rankModels, serviceOf } from '../shared/services';
 import { sleep, StudioError } from './util';
 
 export interface ToolDef { name: string; description: string; parameters: Record<string, any> }
 export interface ChatRequest {
   provider: Omit<Provider, 'hasKey'>; key: string; model: string; system: string; messages: LlmMessage[];
   tools?: ToolDef[]; maxTokens: number; signal: AbortSignal; onText?: (t: string) => void; onRetry?: (msg: string) => void;
+  /** Retient une nouvelle tentative pendant une pause. */
+  hold?: () => Promise<void>;
 }
 export interface ChatResult { text: string; toolCalls: ToolCall[]; input: number; output: number; cost?: number; truncated: boolean }
 
@@ -23,7 +26,8 @@ export function httpError(p: { name: string }, status: number, body: string, hea
     if (/paid_credits_required/.test(all)) return mk('no_credit', 'Vos crédits promotionnels ne couvrent que « Arena Auto ».', 'Choisissez « Arena Auto » ou ajoutez des crédits chez Arena.');
     return mk('no_credit', `Crédit épuisé chez ${p.name}.`, 'Ajoutez du crédit sur votre compte, ou changez de modèle. Votre travail est conservé.');
   }
-  if (status === 401 || /invalid.{0,12}api.?key|api_key_invalid|authentication_error/.test(all)) return mk('key_refused', `Clé refusée par ${p.name}.`, 'Vérifiez qu’elle est complète et active, puis collez-la de nouveau dans Réglages › Modèles.');
+  if (status === 401 || /invalid.{0,12}api.?key|incorrect.{0,12}api.?key|api.?key.{0,12}(not valid|invalid|expired)|api_key_invalid|authentication_error|authorization failed|authentication failed/.test(all)) return mk('key_refused', `Clé refusée par ${p.name}.`, 'Vérifiez qu’elle est complète et active, puis collez-la de nouveau dans Réglages › Modèles.');
+  if (status !== 429 && status < 500 && /tools?\b.{0,40}(not supported|unsupported|not enabled)|(not|n't) support.{0,30}(tool|function)|support tool use/.test(all)) return mk('model', 'Ce modèle ne peut pas agir : il n’accepte pas les outils.', 'Choisissez un autre modèle dans la barre du haut.');
   if (status === 403) return mk('forbidden', `${p.name} n’autorise pas cette demande.`, raw || 'Votre clé n’a pas accès à ce modèle, ou une limite de dépense est atteinte.');
   if (status === 429) return mk('rate_limit', `${p.name} reçoit trop de demandes.`, 'Réessayez dans un instant.', { retryable: true, retryAfter: num(headers, 'retry-after') });
   if (status === 413 || /context.{0,20}length|maximum context|prompt is too long|too many tokens/.test(all)) return mk('too_long', 'La discussion est trop longue pour ce modèle.', 'Ouvrez une nouvelle discussion ou choisissez un modèle à plus grand contexte.');
@@ -92,7 +96,7 @@ export class Llm {
         if (!err.extra.retryable || attempt >= 4 || started) throw err;
         const wait = Math.min(err.extra.retryAfter ?? 1000 * 2 ** attempt + Math.random() * 400, 60_000); attempt++;
         r.onRetry?.(`${err.message} Nouvel essai dans ${Math.max(1, Math.round(wait / 1000))} s (${attempt}/4).`);
-        await sleep(wait, r.signal);
+        await sleep(wait, r.signal); await r.hold?.();
       }
     }
   }
@@ -163,7 +167,7 @@ export class Llm {
   }
 
   /** Vérifie la clé, charge la liste des modèles, puis envoie un message minuscule pour confirmer le crédit. */
-  async test(p: Omit<Provider, 'hasKey'>, key: string, model: string): Promise<{ models: ModelInfo[]; note: string }> {
+  async test(p: Omit<Provider, 'hasKey'>, key: string, model: string): Promise<{ models: ModelInfo[]; note: string; model: string }> {
     const notes: string[] = [];
     // La liste des modèles d'OpenRouter est publique : seule /key prouve que la clé est valable.
     if (p.baseUrl.includes('openrouter.ai')) {
@@ -173,12 +177,14 @@ export class Llm {
     let models: ModelInfo[] = [];
     try {
       const j = await this.get(p, key, p.kind === 'anthropic' ? join(p.baseUrl.replace(/\/v1\/?$/, ''), '/v1/models?limit=200') : join(p.baseUrl, '/models'));
-      models = (j.data ?? j.models ?? []).map(toModel).filter((m: ModelInfo) => m.id);
+      models = chatModels((Array.isArray(j) ? j : j.data ?? j.models ?? []).map(toModel).filter((m: ModelInfo) => m.id));
     } catch (e) { if (!(e instanceof StudioError) || e.code !== 'not_found') throw e; notes.push('liste des modèles non fournie'); }
     if (!models.some(m => m.inPrice)) await this.fillPrices(models);
-    const pick = models.length && !models.some(m => m.id === model) && !/auto$/.test(model) ? models[0].id : model;
-    await this.chat({ provider: p, key, model: pick, system: 'Réponds par le mot OK.', messages: [{ role: 'user', content: [{ type: 'text', text: 'OK ?' }] }], maxTokens: 256, signal: AbortSignal.timeout(60_000) });
-    return { models, note: notes.join(' · ') };
+    // Le modèle demandé d'abord, puis les plus courants du même service : certains sont listés sans être ouverts à cette clé.
+    const wanted = model && (!models.length || /auto$/.test(model) || models.some(m => m.id === model)) ? [model] : [], svc = serviceOf(p);
+    const tries = [...new Set([...wanted, ...(svc?.auto ? [svc.auto] : []), ...rankModels(models, svc?.prefer).map(m => m.id)])].slice(0, 5); if (!tries.length) throw new StudioError('model', `${p.name} n’a donné aucune liste de modèles.`, 'Indiquez le nom exact d’un modèle, puis réessayez.');
+    for (let i = 0; ; i++) try { await this.chat({ provider: p, key, model: tries[i], system: 'Réponds par le mot OK.', messages: [{ role: 'user', content: [{ type: 'text', text: 'OK ?' }] }], maxTokens: 256, signal: AbortSignal.timeout(60_000) }); return { models, note: notes.join(' · '), model: tries[i] }; }
+      catch (e: any) { if (i + 1 >= tries.length || !['model', 'bad_request', 'not_found', 'forbidden'].includes(e?.code)) throw e; }
   }
 
   /** Prix publics d'OpenRouter, utilisés comme estimation quand le fournisseur n'indique rien. */
@@ -194,6 +200,6 @@ export class Llm {
 
 function toModel(m: any): ModelInfo {
   const per = (v: any) => (v === undefined || v === null || !(Number(v) >= 0) ? undefined : Number(v) * 1e6);
-  return { id: String(m.id ?? m.name ?? '').replace(/^models\//, ''), name: m.display_name ?? (m.name && m.name !== m.id ? m.name : undefined), inPrice: per(m.pricing?.prompt), outPrice: per(m.pricing?.completion), context: m.context_length ?? m.context_window ?? undefined };
+  return { id: String(m.id ?? m.name ?? '').replace(/^models\//, ''), name: m.display_name ?? (m.name && m.name !== m.id ? m.name : undefined), inPrice: per(m.pricing?.prompt) ?? m.pricing?.input, outPrice: per(m.pricing?.completion) ?? m.pricing?.output, context: m.context_length ?? m.context_window ?? undefined };
 }
 export const estimateTokens = (ms: LlmMessage[], extra = 0) => Math.ceil(ms.reduce((n, m) => n + (m.role === 'user' ? m.content.reduce((k, c) => k + (c.type === 'text' ? c.text.length : 5000), 0) : m.role === 'tool' ? m.text.length : m.text.length + m.toolCalls.reduce((k, t) => k + t.args.length, 0)), extra) / 3.6);

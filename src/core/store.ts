@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { Grant, JournalEntry, McpServer, Project, Provider, Session, SessionMeta, Settings, Usage } from '../shared/types';
+import type { Access, Grant, JournalEntry, McpServer, Project, Provider, Session, SessionMeta, Settings, Usage } from '../shared/types';
 import type { Host } from './host';
 import { readJson, StudioError, writeAtomic } from './util';
 
@@ -13,6 +13,8 @@ export interface Config {
   grants: Grant[];
   mcp: McpServer[];
   accounts: Record<string, string>;
+  /** Hors de « settings » : seul un geste dans l'interface peut le changer. */
+  access: Access;
 }
 
 export const DEFAULTS: Config = {
@@ -27,7 +29,7 @@ export const DEFAULTS: Config = {
     { id: 'arena', name: 'Arena', kind: 'openai', baseUrl: 'https://api.arena.ai/v1', builtin: true, models: [{ id: 'arena-auto', name: 'Arena Auto' }] },
     { id: 'openrouter', name: 'OpenRouter', kind: 'openai', baseUrl: 'https://openrouter.ai/api/v1', builtin: true, models: [{ id: 'openrouter/auto', name: 'OpenRouter Auto' }] },
   ],
-  projects: [], grants: [], mcp: [], accounts: {},
+  projects: [], grants: [], mcp: [], accounts: {}, access: { mode: 'ask', folders: [] },
 };
 
 /** Données de l'utilisateur, hors du dossier d'installation : une mise à jour n'y touche jamais. */
@@ -53,6 +55,7 @@ export class Store {
     const d = structuredClone(DEFAULTS);
     this.config = {
       ...d, ...c, schema: SCHEMA,
+      access: { mode: ['partial', 'full'].includes(c.access?.mode as string) ? c.access!.mode : 'ask', folders: Array.isArray(c.access?.folders) ? c.access.folders : [] },
       settings: { ...d.settings, ...c.settings, budget: { ...d.settings.budget, ...c.settings?.budget }, voice: { ...d.settings.voice, ...c.settings?.voice } },
       providers: [...d.providers.map(b => ({ ...b, ...c.providers?.find(p => p.id === b.id), baseUrl: b.baseUrl })), ...(c.providers ?? []).filter(p => !d.providers.some(b => b.id === p.id))],
     };
@@ -157,7 +160,7 @@ export class Vault {
   /** Masque toute clé connue, et ce qui ressemble à une clé. */
   redact = (s: string) => {
     for (const v of this.plain.values()) if (v.length >= 6) s = s.split(v).join('•••');
-    return s.replace(/\b(sk-[\w-]{12,}|sk_[\w-]{12,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|sbp_\w{20,}|AIza[\w-]{30,}|eyJ[\w-]{20,}\.[\w-]{10,}\.[\w-]{10,})/g, '•••')
+    return s.replace(/\b(sk-[\w-]{12,}|sk_[\w-]{12,}|gh[pousr]_\w{20,}|github_pat_\w{20,}|sbp_\w{20,}|(?:gsk|hf|fw)_\w{16,}|tgp_v1_[\w-]{16,}|(?:nvapi|xai|pplx|csk)-[\w-]{16,}|AQ\.[\w-]{16,}|AIza[\w-]{30,}|eyJ[\w-]{20,}\.[\w-]{10,}\.[\w-]{10,})/g, '•••')
       .replace(/(authorization\s*[:=]\s*(?:bearer\s+)?)[^\s"']+/gi, '$1•••');
   };
 }

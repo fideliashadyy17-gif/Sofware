@@ -7,7 +7,7 @@ export async function mockLlm(brain: Brain, port = 0) {
   const srv = http.createServer(async (q, r) => {
     let b = ''; for await (const c of q) b += c; const J = (c: number, x: any, h = {}) => { r.writeHead(c, { 'content-type': 'application/json', ...h }); r.end(JSON.stringify(x)); };
     const key = String(q.headers.authorization ?? q.headers['x-api-key'] ?? '').replace('Bearer ', '');
-    if (key === 'mauvaise-cle') return J(401, { error: { code: 'invalid_or_inactive_api_key', message: `invalid key ${key}`, type: 'invalid_request_error' } });
+    if (/mauvaise-cle/.test(key)) return J(401, { error: { code: 'invalid_or_inactive_api_key', message: `invalid key ${key}`, type: 'invalid_request_error' } });
     if (q.url!.includes('/models')) return J(200, { data: [{ id: 'arena-auto' }, { id: 'modele-a', name: 'Modèle A', pricing: { prompt: '0.000001', completion: '0.000002' }, context_length: 200000 }, { id: 'modele-b', pricing: { prompt: '0', completion: '0' } }] });
     if (q.url!.endsWith('/key')) return J(200, { data: { limit_remaining: 4.2 } });
     const body = JSON.parse(b || '{}'), an = q.url!.endsWith('/messages'); seen.push(body);

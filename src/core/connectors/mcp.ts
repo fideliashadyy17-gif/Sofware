@@ -20,7 +20,7 @@ export class Mcp {
       if (s.transport === 'http') { const tok = this.secret(`mcp:${s.id}:token`), u = new URL(s.url ?? ''); if (u.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(u.hostname)) throw new Error('l’adresse doit commencer par https://'); t = new StreamableHTTPClientTransport(u, { fetch: this.host.fetch as any, requestInit: tok ? { headers: { authorization: `Bearer ${tok}` } } : undefined }); }
       else { if (!s.command) throw new Error('commande manquante'); t = new StdioClientTransport({ command: s.command, args: s.args ?? [], stderr: 'ignore', env: { ...getDefaultEnvironment(), ...Object.fromEntries((s.envKeys ?? []).map(k => [k, this.secret(`mcp:${s.id}:env:${k}`) ?? ''])) } }); }
       await client.connect(t, { timeout: 45_000 }); const { tools } = await client.listTools();
-      const state: McpState = { id: s.id, status: 'on', tools: tools.map(x => ({ name: x.name, description: x.description, readOnly: x.annotations?.readOnlyHint === true })) };
+      const state: McpState = { id: s.id, status: 'on', tools: tools.map(x => ({ name: x.name, description: x.description, readOnly: x.annotations?.readOnlyHint === true, destructive: x.annotations?.destructiveHint })) };
       client.onclose = () => { if (this.live.get(s.id)?.client === client) { this.live.delete(s.id); this.set({ id: s.id, status: 'off', tools: [] }); } };
       this.live.set(s.id, { client, server: s, state, schema: new Map(tools.map(x => [x.name, x.inputSchema])) }); return this.set(state);
     } catch (e: any) { await client.close().catch(() => {}); return this.set({ id: s.id, status: 'error', error: /ENOENT/.test(String(e?.message)) ? `Programme introuvable : ${s.command}` : String(e?.message ?? e).slice(0, 300), tools: [] }); }

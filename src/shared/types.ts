@@ -18,6 +18,8 @@ export interface Provider {
   builtin?: boolean;
   models: ModelInfo[];
   hasKey: boolean;
+  /** Service reconnu (voir services.ts). */
+  service?: string;
   /** Dernier test de connexion réussi. */
   testedAt?: number;
 }
@@ -69,7 +71,7 @@ export type AgentRole = 'main' | 'review';
 export type Item =
   | { id: string; type: 'user'; text: string; attachments?: Attachment[]; ts: number }
   | { id: string; type: 'assistant'; text: string; streaming?: boolean; role: AgentRole; ts: number }
-  | { id: string; type: 'tool'; name: string; title: string; detail?: string; status: 'running' | 'ok' | 'error' | 'denied'; output?: string; image?: string; role: AgentRole; ts: number; ms?: number }
+  | { id: string; type: 'tool'; name: string; title: string; detail?: string; status: 'running' | 'ok' | 'error' | 'denied' | 'skipped'; output?: string; image?: string; role: AgentRole; ts: number; ms?: number }
   | { id: string; type: 'notice'; level: 'info' | 'warn' | 'error'; text: string; hint?: string; code?: string; url?: string; ts: number }
   | { id: string; type: 'review'; approved: boolean; text: string; problems: string[]; ts: number }
   | { id: string; type: 'document'; docId: string; version: number; title: string; ts: number }
@@ -108,10 +110,18 @@ export interface PermissionRequest {
   detail: string;
   /** Présent = la décision ne peut jamais être mémorisée. */
   danger?: Danger;
+  /** Sans retour possible : confirmé même en accès « Total ». */
+  final?: boolean;
   key: string;
   label: string;
 }
 export interface Grant { id: string; projectId: string; action: PermAction; key: string; label: string; createdAt: number }
+
+/** « ask » : tout est demandé. « partial » : libre dans les dossiers choisis. « full » : tout sauf l'irréversible. */
+export type AccessMode = 'ask' | 'partial' | 'full';
+export interface Access { mode: AccessMode; folders: string[] }
+/** « pending » : une action déjà lancée se termine. « on » : rien ne tourne. */
+export interface PauseState { sessionId: string; state: 'off' | 'pending' | 'on'; doing?: string }
 
 export interface Question { id: string; sessionId: string; question: string; options: string[] }
 
@@ -128,7 +138,7 @@ export interface McpServer {
   id: string; name: string; transport: 'stdio' | 'http'; command?: string; args?: string[]; url?: string; enabled: boolean;
   envKeys?: string[];
 }
-export interface McpState { id: string; status: 'off' | 'connecting' | 'on' | 'error'; error?: string; tools: { name: string; description?: string; readOnly: boolean }[] }
+export interface McpState { id: string; status: 'off' | 'connecting' | 'on' | 'error'; error?: string; tools: { name: string; description?: string; readOnly: boolean; destructive?: boolean }[] }
 
 export interface ConnectorState { id: 'github' | 'vercel' | 'supabase'; connected: boolean; account?: string }
 
@@ -185,6 +195,8 @@ export interface Events {
   plan: { sessionId: string; plan: PlanTask[] };
   usage: { sessionId: string; usage: Usage; run: Usage };
   run: { sessionId: string; running: boolean; phase?: string };
+  pause: PauseState;
+  access: Access;
   permission: PermissionRequest;
   permissionDone: { id: string };
   question: Question;
