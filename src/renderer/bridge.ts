@@ -1,0 +1,28 @@
+import type { Api } from '../core/studio';
+import type { Events, PublicError, UpdateState } from '../shared/types';
+
+/** Actions propres à la fenêtre, fournies par le processus principal d'Electron. */
+export interface WindowApi {
+  'window.theme': (c: { bg: string; ink: string; dark: boolean; title: string }) => Promise<void>;
+  'update.state': () => Promise<UpdateState>;
+  'update.check': () => Promise<UpdateState>;
+  'update.install': () => Promise<void>;
+}
+export type FullApi = Api & WindowApi;
+type Reply = { v?: any; e?: PublicError };
+interface Transport { call(name: string, args: unknown[]): Promise<Reply>; on(cb: (k: string, d: any) => void): void }
+declare const __HARNESS__: boolean;
+declare global { interface Window { studio?: Transport } }
+
+const web = (): Transport => ({
+  call: async (name, args) => (await fetch('/api', { method: 'POST', body: JSON.stringify({ name, args }) })).json(),
+  on: cb => { new EventSource('/events').onmessage = e => { const { k, d } = JSON.parse(e.data); cb(k, d); }; },
+});
+const t: Transport = __HARNESS__ ? web() : window.studio!;
+
+export class ApiError extends Error { code: string; hint?: string; url?: string; constructor(e: PublicError) { super(e.message); this.code = e.code; this.hint = e.hint; this.url = e.url; } }
+export async function call<K extends keyof FullApi>(name: K, ...args: Parameters<FullApi[K]>): Promise<Awaited<ReturnType<FullApi[K]>>> {
+  const r = await t.call(name, args); if (r.e) throw new ApiError(r.e); return r.v;
+}
+const subs: ((k: any, d: any) => void)[] = [];
+export function onEvent(cb: <K extends keyof Events>(k: K, d: Events[K]) => void) { if (!subs.length) t.on((k, d) => subs.forEach(f => f(k, d))); subs.push(cb as any); }

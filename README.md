@@ -1,1 +1,45 @@
-# Sofware
+# Agent Studio
+
+Agent IA autonome pour Windows 10 et 11 : il planifie, code, exécute, vérifie, crée des sites et des examens, avec votre accord pour chaque action sensible.
+
+## Installer
+
+1. Ouvrez l'onglet **Releases** du dépôt et téléchargez `Agent-Studio-Installation-x.y.z.exe`. Avant la première publication, le fichier se trouve dans **Actions** › dernière exécution réussie › **Agent-Studio-Installation**. Ensuite, l'application propose elle-même **Redémarrer pour mettre à jour**.
+2. Lancez-le. L'installateur n'est pas signé : si Windows affiche « Windows a protégé votre ordinateur », choisissez **Informations complémentaires**, puis **Exécuter quand même**.
+3. Collez votre clé [Arena](https://platform.arena.ai/dashboard/keys) ou [OpenRouter](https://openrouter.ai/keys), puis cliquez sur **Tester la connexion**.
+
+Vos discussions, documents et réglages sont dans `%APPDATA%\Agent Studio\donnees`. Les mises à jour et la désinstallation n'y touchent pas. Vos projets sont dans `Documents\Agent Studio`.
+
+## Publier une version
+
+Validez vos changements sur `main`. GitHub Actions fait le reste :
+
+1. Il prend le numéro suivant (1.0.1, 1.0.2…). Pour un saut, écrivez par exemple `1.1.0` dans `package.json`.
+2. Il lance les tests, construit l'installateur et l'essaie sous Windows : mise à jour depuis la version précédente, données et clé comparées avant et après.
+3. Il publie seulement si tout a réussi, puis vérifie que la version précédente se met à jour depuis GitHub. Sinon, il retire la nouvelle version des mises à jour.
+
+Un envoi qui ne modifie que des fichiers `.md` ne crée pas de version. Pour suspendre les publications, mettez `PUBLICATION` à `non` dans `.github/workflows/windows.yml`. Le dépôt des installateurs est indiqué à la fin de `electron-builder.yml`.
+
+## Développer
+
+```
+npm install
+npm run dev        # application Electron
+npm test           # noyau, documents, connecteurs
+npm run ui-check -- captures   # parcours complet de l'interface
+npm run dist       # installateur, sous Windows
+```
+
+| Dossier | Contenu |
+| --- | --- |
+| `src/core` | Agent, outils, autorisations, modèles, documents, connecteurs. Indépendant d'Electron. |
+| `src/main` | Fenêtre, pont sécurisé, mises à jour. |
+| `src/renderer` | Interface React. |
+| `src/harness` | Banc d'essai avec un faux service d'IA. |
+| `scripts/win-e2e.mjs` | Essai de l'installateur : usage, mise à jour, désinstallation. |
+
+## Sécurité
+
+- Les clés sont chiffrées par Windows (safeStorage). Elles ne sont ni affichées, ni journalisées, ni exportées.
+- Supprimer, installer, modifier le système, publier ou modifier une base est toujours redemandé.
+- Une commande autorisée s'exécute avec vos droits Windows : lisez-la avant d'accepter. L'annulation couvre les fichiers modifiés par l'agent, pas les effets d'une commande.

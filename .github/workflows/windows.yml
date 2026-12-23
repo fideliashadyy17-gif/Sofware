@@ -1,0 +1,141 @@
+# Tests à chaque envoi. Sur « main » : nouveau numéro, tests, construction, puis publication seulement si tout a réussi.
+name: Agent Studio
+on:
+  push:
+    branches: [main, 'arena/**']
+    paths-ignore: ['**.md']
+permissions:
+  contents: read
+# Deux validations rapprochées passent l'une après l'autre : jamais deux fois le même numéro.
+concurrency: { group: 'agent-studio-${{ github.ref }}', cancel-in-progress: false }
+env:
+  # Verrou : rien n'est publié tant que cette valeur n'est pas « oui ».
+  PUBLICATION: 'oui'
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs: { numero: '${{ steps.plan.outputs.numero }}', suivant: '${{ steps.plan.outputs.suivant }}', depot: '${{ steps.plan.outputs.depot }}', publier: '${{ steps.verrou.outputs.publier }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node scripts/release.mjs plan
+      - id: verrou
+        run: |
+          p=non; if [ "$GITHUB_REF" = refs/heads/main ] && [ "$PUBLICATION" = oui ]; then p=oui; fi
+          echo "publier=$p" >> "$GITHUB_OUTPUT"; echo "::notice title=publication::publication autorisée : $p"
+  installateur:
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions: { contents: read, checks: write, actions: read }
+    env: { NUMERO: '${{ needs.version.outputs.numero }}', SUIVANT: '${{ needs.version.outputs.suivant }}', DEPOT: '${{ needs.version.outputs.depot }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Construction
+        shell: bash
+        run: node scripts/build.mjs && npx tsc --noEmit
+      - name: Tests du noyau sous Windows
+        shell: bash
+        run: |
+          set +e; NO_COLOR=1 npx vitest run > tests.log 2>&1; c=$?
+          echo "::notice title=tests::$(grep -E '✓|×|Tests |FAIL|Error:' tests.log | cut -c1-220 | sort -u | head -45 | tr '\n' '~' | sed 's/~/%0A/g')"; exit $c
+      - name: Installateur ${{ needs.version.outputs.numero }}
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
+        shell: bash
+        run: |
+          eb() { npx electron-builder --win nsis --publish never -c.extraMetadata.version=$1 -c.directories.output=$2 > eb.log 2>&1 || { echo "::error title=electron-builder::$(tail -25 eb.log | cut -c1-250 | tr '\n' '~' | sed 's/~/%0A/g')"; exit 1; }; }
+          eb "$NUMERO" dist; eb "$SUIVANT" dist-next; ls dist
+      - name: Version que les utilisateurs ont déjà
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node scripts/release.mjs previous dist-old
+      - name: Essai de l'installation et de la mise à jour
+        run: node scripts/win-e2e.mjs
+      - name: Captures
+        if: always()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node scripts/publish-shots.mjs captures windows
+      # Le fichier publié est exactement celui qui vient d'être essayé.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Agent-Studio-Installation
+          retention-days: 14
+          path: |
+            dist/*.exe
+            dist/*.blockmap
+            dist/latest.yml
+  interface:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Parcours de l'interface
+        run: |
+          set +e; npm run ui-check -- captures > ui.log 2>&1; c=$?
+          echo "::notice title=interface::$(grep -E '^  ok|contrôles|ERREURS|attendu|Introuvable|ÉCHEC' ui.log | cut -c1-200 | tr '\n' '~' | sed 's/~/%0A/g')"; exit $c
+  word:
+    # Ouvre les documents Word dans LibreOffice pour contrôler leur rendu.
+    runs-on: ubuntu-latest
+    permissions: { contents: read, checks: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq libreoffice-writer libreoffice-math poppler-utils imagemagick > /dev/null
+          node scripts/assets.mjs && SHOTS=$PWD/shots npx vitest run tests/docs.test.ts
+          cd shots && ls && for f in *.docx; do soffice --headless --convert-to pdf --outdir w "$f" > /dev/null 2>&1; done; mkdir -p ../captures
+          i=0; for f in w/*.pdf; do i=$((i+1)); echo "::notice title=word::$f $(pdfinfo "$f" | grep Pages)"; pdftoppm -r 60 -png "$f" w/p$i; montage w/p$i-*.png -tile 3x2 -geometry +6+6 -background '#888' -quality 50 ../captures/word$i.jpg; done; ls -la ../captures
+      - if: always()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node scripts/publish-shots.mjs captures word
+  publication:
+    # Sauté dès qu'un essai échoue. Hors de « main » ou verrou fermé : contrôle les fichiers sans rien publier.
+    needs: [version, installateur, interface, word]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { NUMERO: '${{ needs.version.outputs.numero }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: Agent-Studio-Installation, path: dist }
+      - name: Fichiers à publier
+        run: |
+          node -e "import('./scripts/release.mjs').then(m => m.checkFiles('dist', process.env.NUMERO))"
+          echo "::notice title=publication::Tous les essais ont réussi. Fichiers de la version $NUMERO conformes."
+      - name: Publier
+        if: needs.version.outputs.publier == 'oui'
+        # Le jeton JETON_INSTALLATEURS ne sert que si les installateurs sont dans un autre dépôt.
+        env: { GH_TOKEN: "${{ needs.version.outputs.depot == github.repository && github.token || secrets.JETON_INSTALLATEURS }}" }
+        run: node scripts/release.mjs publish dist "$NUMERO"
+  mise-a-jour-reelle:
+    # Une fois publiée, la version précédente doit la trouver et l'installer seule depuis GitHub. Sinon elle est retirée des mises à jour.
+    needs: [version, publication]
+    if: needs.version.outputs.publier == 'oui'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions: { contents: write, checks: write, actions: read }
+    env: { DEPOT: '${{ needs.version.outputs.depot }}', NUMERO: '${{ needs.version.outputs.numero }}', GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v4
+        with: { name: Agent-Studio-Installation, path: dist }
+      - shell: bash
+        run: node scripts/build.mjs && node scripts/release.mjs previous dist-old "$NUMERO"
+      - run: node scripts/win-e2e.mjs github
+      - if: always()
+        run: node scripts/publish-shots.mjs captures reelle
+      - if: failure()
+        shell: bash
+        env: { GH_TOKEN: "${{ needs.version.outputs.depot == github.repository && github.token || secrets.JETON_INSTALLATEURS }}" }
+        run: gh release edit "v$NUMERO" --repo "$DEPOT" --prerelease && echo "::error title=publication::Version $NUMERO retirée des mises à jour."

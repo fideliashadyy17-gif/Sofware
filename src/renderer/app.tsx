@@ -1,0 +1,104 @@
+import { Check, ChevronDown, FolderPlus, PanelLeft, PanelRight, Search, Settings as Gear, Square, SquarePen, Trash2 } from 'lucide-react';
+import { AnimatePresence, motion, MotionConfig } from 'motion/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { call } from './bridge';
+import { attach, Chat } from './chat';
+import { Panel, TABS } from './panel';
+import { KeyForm, LogoField, SettingsModal, ThemePicker } from './settings';
+import { attempt, boot, closeToast, get, installUpdate, newSession, openProject, openSession, project, removeSession, saveSettings, set, show, stop, toast, useApp } from './store';
+import { ago, Button, Empty, Field, Icon, Logo, Modal, Pop, toBase64 } from './ui';
+import { toggleVoice } from './voice';
+
+/** Sur une fenêtre étroite, les discussions et le panneau s'affichent à tour de rôle. */
+const narrow = () => innerWidth < 1100;
+const toggleSide = () => { const s = get(); if (narrow() && s.panel) set({ sidebar: true, panel: false }); else set({ sidebar: !s.sidebar }); };
+
+function useTheme() {
+  const { settings, ready } = useApp();
+  useEffect(() => {
+    if (!ready) return; const mq = matchMedia('(prefers-color-scheme: dark)');
+    const apply = () => { const r = document.documentElement; r.dataset.theme = settings.theme === 'auto' ? (mq.matches ? 'nuit' : 'cahier') : settings.theme; r.classList.toggle('still', settings.reduceMotion); const c = getComputedStyle(r); document.title = settings.appName; void call('window.theme', { bg: c.getPropertyValue('--side').trim(), ink: c.getPropertyValue('--ink').trim(), dark: c.colorScheme === 'dark', title: settings.appName }).catch(() => {}); };
+    apply(); mq.addEventListener('change', apply); return () => mq.removeEventListener('change', apply);
+  }, [ready, settings?.theme, settings?.reduceMotion, settings?.appName]);
+}
+
+function ModelMenu() {
+  const { settings, providers } = useApp(), [q, setQ] = useState(''), cur = settings.model, p = providers.find(x => x.id === cur.providerId), m = p?.models.find(x => x.id === cur.model);
+  return <Pop className="models" button={({ open, toggle }) => <button type="button" className="model" aria-expanded={open} onClick={() => { setQ(''); toggle(); }} title="Changer de modèle"><i className={p?.hasKey ? 'live' : ''} /><b>{m?.name ?? cur.model}</b><span>{p?.name}</span><ChevronDown size={14} /></button>}>{close => <>
+    {providers.reduce((n, x) => n + x.models.length, 0) > 8 && <input autoFocus type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Chercher un modèle" aria-label="Chercher un modèle" />}
+    <div className="scroll">{providers.map(x => { const l = x.models.filter(y => !q || `${y.id} ${y.name ?? ''}`.toLowerCase().includes(q.toLowerCase())); return !!l.length && <section key={x.id}><h4>{x.name}{!x.hasKey && <button type="button" onClick={() => { close(); set({ settingsTab: 'models' }); }}>Ajouter la clé</button>}</h4>{l.slice(0, 60).map(y => { const on = x.id === cur.providerId && y.id === cur.model; return <button key={y.id} type="button" className="opt" aria-pressed={on} disabled={!x.hasKey} onClick={() => { close(); void saveSettings({ model: { providerId: x.id, model: y.id } }); }}><span>{y.name ?? y.id}</span>{y.inPrice !== undefined && <small>{y.inPrice === 0 && !y.outPrice ? 'gratuit' : `${y.inPrice.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} / ${(y.outPrice ?? 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} $`}</small>}{on && <Check size={14} />}</button>; })}{l.length > 60 && <small className="more">{l.length - 60} autres : précisez la recherche.</small>}</section>; })}</div>
+    <footer><small>Prix par million de jetons, lus puis écrits.</small><button type="button" className="link" onClick={() => { close(); set({ settingsTab: 'models' }); }}>Ajouter une API</button></footer></>}</Pop>;
+}
+function Top() {
+  const { settings, sidebar, panel, running, sessions, sessionId } = useApp(), n = Object.keys(running).length, title = sessions.find(x => x.id === sessionId)?.title;
+  return <header className="top"><Icon label="Discussions (Ctrl+B)" aria-pressed={sidebar} onClick={toggleSide}><PanelLeft size={17} /></Icon><span className="brand"><Logo src={settings.logo} size={22} />{settings.appName}</span><ModelMenu /><span className="ttl">{title}</span>
+    <button type="button" className="stop" disabled={!n} onClick={stop} title="Arrêter la tâche en cours (Ctrl+.)"><Square size={12} fill="currentColor" />Arrêter</button><Icon label="Rechercher et agir (Ctrl+K)" onClick={() => set({ palette: true })}><Search size={17} /></Icon><Icon label="Espace de travail (Ctrl+J)" aria-pressed={panel} onClick={() => set({ panel: !panel })}><PanelRight size={17} /></Icon></header>;
+}
+/** Proposition de mise à jour : elle reste affichée jusqu'au choix de l'utilisateur. */
+function Update() {
+  const { update: u, running } = useApp(), [later, setLater] = useState(''), busy = !!Object.keys(running).length; if (u.status !== 'ready' || later === u.version) return null;
+  return <div className="upd" role="status"><p><b>La version {u.version} est prête.</b> {busy ? 'Terminez ou arrêtez la tâche en cours pour redémarrer.' : 'Vos données et vos clés sont conservées.'}</p><Button small kind="ghost" title="Elle s’installera quand vous fermerez l’application" onClick={() => setLater(u.version ?? '')}>Plus tard</Button><Button small kind="main" disabled={busy} onClick={installUpdate}>Redémarrer pour mettre à jour</Button></div>;
+}
+function Side() {
+  const s = useApp(), p = project(s), [edit, setEdit] = useState(''), [ask, setAsk] = useState(''), l = s.sessions.filter(x => x.projectId === s.projectId);
+  return <motion.aside className="side" aria-label="Projets et discussions" initial={{ width: 0 }} animate={{ width: 256 }} exit={{ width: 0 }} transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}><div className="side-in">
+    <Pop className="projects" button={({ open, toggle }) => <button type="button" className="proj" aria-expanded={open} onClick={toggle}><span><small>Projet</small><b>{p?.name}</b></span><ChevronDown size={15} /></button>}>{close => <><div className="scroll">{[...s.projects].sort((a, b) => b.openedAt - a.openedAt).map(x => <button key={x.id} type="button" className="opt" aria-pressed={x.id === s.projectId} onClick={() => { close(); void openProject(x.id); }}><span>{x.name}</span>{x.id === s.projectId && <Check size={14} />}</button>)}</div><footer><button type="button" className="link" onClick={() => { close(); set({ projectDialog: 'new' }); }}><FolderPlus size={14} />Nouveau projet</button><button type="button" className="link" onClick={() => { close(); set({ projectDialog: 'edit' }); }}>Consignes</button></footer></>}</Pop>
+    <Button className="new" onClick={newSession}><SquarePen size={15} />Nouvelle discussion</Button>
+    <nav className="sess">{!l.length && <p className="sub">Vos discussions apparaîtront ici.</p>}{l.map(x => <div key={x.id} className={x.id === s.sessionId ? 'on' : ''}>{edit === x.id ? <input autoFocus defaultValue={x.title} aria-label="Titre de la discussion" onBlur={e => { const t = e.target.value; setEdit(''); if (t.trim() && t !== x.title) void attempt(async () => { const m = await call('session.rename', x.id, t); set(q => ({ sessions: q.sessions.map(y => (y.id === m.id ? m : y)) })); }); }} onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setEdit(''); }} /> : <button type="button" onClick={() => void openSession(x.id)} onDoubleClick={() => setEdit(x.id)} title={`${x.title} (double-clic pour renommer)`}>{s.running[x.id] !== undefined && <i className="live" />}<span>{x.title}</span><small>{ago(x.updatedAt)}</small></button>}<Icon label={ask === x.id ? 'Confirmer la suppression' : 'Supprimer la discussion'} className={ask === x.id ? 'sure' : ''} onBlur={() => setAsk('')} onClick={() => { if (ask === x.id) void removeSession(x.id); else setAsk(x.id); }}><Trash2 size={14} /></Icon></div>)}</nav>
+    <Button kind="ghost" className="gear" onClick={() => set({ settingsTab: 'models' })}><Gear size={16} />Réglages</Button></div></motion.aside>;
+}
+
+function ProjectDialog({ mode }: { mode: 'new' | 'edit' }) {
+  const p = project(useApp()), [name, setN] = useState(mode === 'edit' ? p?.name ?? '' : ''), [dir, setD] = useState(''), [ins, setI] = useState(mode === 'edit' ? p?.instructions ?? '' : ''), [mem, setM] = useState(p?.memory ?? []), close = () => set({ projectDialog: null }), [sure, setSure] = useState(false);
+  const save = () => attempt(async () => { if (mode === 'edit') await call('project.update', p!.id, { name: name.trim() || p!.name, instructions: ins, memory: mem }); else { const x = await call('project.create', name || dir.split(/[\\/]/).pop() || '', dir || undefined); if (ins) await call('project.update', x.id, { instructions: ins }); set({ projects: [...get().projects.filter(y => y.id !== x.id), x] }); await openProject(x.id); } await refreshProjects(); close(); });
+  return <Modal title={mode === 'new' ? 'Nouveau projet' : 'Projet'} onClose={close} footer={<>{mode === 'edit' && projectCount() > 1 && <Button kind={sure ? 'danger' : 'ghost'} onClick={() => { if (!sure) return setSure(true); void attempt(async () => { const l = await call('project.remove', p!.id); set({ projects: l }); close(); await openProject(l[0].id); toast('Projet retiré. Ses fichiers restent sur votre disque.', 'ok'); }); }}>{sure ? 'Confirmer : les fichiers seront conservés' : 'Retirer de la liste'}</Button>}<span className="sp" /><Button kind="ghost" onClick={close}>Annuler</Button><Button kind="main" disabled={!name.trim() && !dir} onClick={() => void save()}>{mode === 'new' ? 'Créer le projet' : 'Enregistrer'}</Button></>}>
+    <Field label="Nom"><input autoFocus value={name} onChange={e => setN(e.target.value)} /></Field>{mode === 'new' ? <Field label="Dossier" hint="Sans choix, un dossier est créé dans Documents › Agent Studio."><span className="row"><input readOnly value={dir} placeholder="Nouveau dossier" /><Button onClick={() => void attempt(async () => { const d = await call('project.pickFolder'); if (d) { setD(d); if (!name) setN(d.split(/[\\/]/).pop() ?? ''); } })}>Choisir un dossier</Button></span></Field> : <p className="sub mono">{p?.path}</p>}
+    <Field label="Consignes" hint="L’agent les suit dans toutes les discussions de ce projet."><textarea rows={5} value={ins} onChange={e => setI(e.target.value)} placeholder="Exemple : toujours rédiger en français, classe de 4e année, barème sur 8 par critère." /></Field>
+    {mode === 'edit' && !!mem.length && <div className="field"><span>Ce que l’agent a retenu</span>{mem.map((x, i) => <div className="line" key={i}><span>{x}</span><Button small kind="ghost" onClick={() => setM(mem.filter((_, j) => j !== i))}>Oublier</Button></div>)}</div>}</Modal>;
+}
+const projectCount = () => get().projects.length;
+const refreshProjects = async () => { const a = await call('app.state'); set({ projects: a.projects }); };
+
+function Palette() {
+  const s = useApp(), [q, setQ] = useState(''), [i, setI] = useState(0), close = () => set({ palette: false }), list = useRef<HTMLDivElement>(null);
+  const all = useMemo(() => [
+    { t: 'Nouvelle discussion', k: 'Ctrl N', f: newSession }, { t: 'Nouveau projet', f: () => set({ projectDialog: 'new' }) }, { t: 'Consignes du projet', f: () => set({ projectDialog: 'edit' }) }, ...TABS.map((x, n) => ({ t: `Afficher : ${x.label}`, k: `Ctrl ${n + 1}`, f: () => show(x.id) })), { t: 'Réglages', k: 'Ctrl ,', f: () => set({ settingsTab: 'models' }) }, { t: 'Changer de thème', f: () => set({ settingsTab: 'look' }) }, { t: 'Journal des actions', f: () => set({ settingsTab: 'access' }) }, { t: 'Arrêter la tâche en cours', k: 'Ctrl .', f: stop },
+    ...s.projects.map(p => ({ t: `Projet : ${p.name}`, k: undefined, f: () => void openProject(p.id) })), ...s.sessions.map(x => ({ t: x.title, k: s.projects.find(p => p.id === x.projectId)?.name, f: () => void openSession(x.id) }))] as { t: string; k?: string; f: () => void }[], [s.projects, s.sessions]);
+  const n = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), l = all.filter(x => n(q).split(' ').every(w => n(x.t).includes(w))).slice(0, 40);
+  useEffect(() => { list.current?.children[i]?.scrollIntoView({ block: 'nearest' }); }, [i]);
+  return <Modal title="Rechercher et agir" onClose={close}><input className="q" autoFocus value={q} role="combobox" aria-expanded aria-controls="pal" aria-activedescendant={`pal-${i}`} placeholder="Une action, un projet, une discussion" aria-label="Rechercher" onChange={e => { setQ(e.target.value); setI(0); }} onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setI(Math.min(l.length - 1, i + 1)); } if (e.key === 'ArrowUp') { e.preventDefault(); setI(Math.max(0, i - 1)); } if (e.key === 'Enter' && l[i]) { e.preventDefault(); close(); l[i].f(); } }} />
+    <div className="pal" id="pal" role="listbox" ref={list}>{l.map((x, k) => <button key={k} id={`pal-${k}`} role="option" aria-selected={k === i} tabIndex={-1} type="button" onMouseMove={() => setI(k)} onClick={() => { close(); x.f(); }}><span>{x.t}</span>{x.k && <small>{x.k}</small>}</button>)}</div>{!l.length && <Empty title="Aucun résultat" />}</Modal>;
+}
+
+function Welcome() {
+  const s = useApp(), [n, setN] = useState(0), [name, setName] = useState(s.settings.userName), [school, setS] = useState(s.settings.school), arena = s.providers.find(p => p.id === 'arena')!, or = s.providers.find(p => p.id === 'openrouter')!, [other, setO] = useState(false), any = s.providers.some(p => p.hasKey);
+  const end = () => saveSettings({ onboarded: true });
+  return <div className="welcome"><div className="drag" /><AnimatePresence mode="wait"><motion.section key={n} initial={{ opacity: 0, x: 26 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}>
+    {n === 0 && <><Logo src={s.settings.logo} size={64} /><h1>Décrivez.<br />L’agent s’occupe du reste.</h1><p className="lead">Il planifie, écrit, exécute, vérifie et corrige : sites, applications, examens, manuels. Rien n’est modifié sur votre ordinateur sans votre accord.</p><div className="row"><Button kind="main" onClick={() => setN(1)}>Commencer</Button></div></>}
+    {n === 1 && <><h1>Connectez un modèle</h1><p className="lead">{other ? 'Avec OpenRouter, une seule clé donne accès à de nombreux modèles.' : 'Arena choisit le modèle adapté à chaque demande. Collez votre clé, puis testez la connexion.'}</p><div className="box"><KeyForm key={other ? 'o' : 'a'} p={other ? or : arena} /></div><div className="row"><Button kind="main" disabled={!any} onClick={() => setN(2)}>Continuer</Button><Button kind="ghost" onClick={() => setO(!other)}>{other ? 'Utiliser Arena' : 'Utiliser OpenRouter'}</Button>{!any && <Button kind="ghost" onClick={() => setN(2)}>Plus tard</Button>}</div></>}
+    {n === 2 && <><h1>À votre image</h1><p className="lead">Le logo et l’établissement figureront sur vos documents.</p><ThemePicker /><div className="cols"><Field label="Votre prénom"><input value={name} onChange={e => setName(e.target.value)} /></Field><Field label="Établissement ou organisation"><input value={school} onChange={e => setS(e.target.value)} /></Field></div><LogoField /><div className="row"><Button kind="main" onClick={async () => { await saveSettings({ userName: name.trim(), school: school.trim() }); await end(); }}>Ouvrir l’atelier</Button><Button kind="ghost" onClick={() => setN(1)}>Retour</Button></div></>}
+  </motion.section></AnimatePresence><ol className="dots" aria-label={`Étape ${n + 1} sur 3`}>{[0, 1, 2].map(i => <li key={i} className={i === n ? 'on' : ''} />)}</ol></div>;
+}
+
+function Split() {
+  const { panel } = useApp(), [w, setW] = useState(() => Number(localStorage.getItem('largeur')) || Math.round(Math.min(620, Math.max(400, innerWidth * 0.36)))); useEffect(() => { localStorage.setItem('largeur', String(w)); }, [w]);
+  const { sidebar } = useApp(), [, redraw] = useState(0); useEffect(() => { const f = () => redraw(n => n + 1); addEventListener('resize', f); return () => removeEventListener('resize', f); }, []);
+  const lim = (x: number) => Math.max(340, Math.min(innerWidth - (sidebar && !narrow() ? 260 : 0) - 400, x));
+  return panel ? <div className="split" style={{ width: lim(w) }}><div className="grip" role="separator" aria-orientation="vertical" aria-label="Largeur du panneau" tabIndex={0} onKeyDown={e => { if (e.key === 'ArrowLeft') setW(lim(w + 24)); if (e.key === 'ArrowRight') setW(lim(w - 24)); }} onPointerDown={e => { const el = e.currentTarget; el.setPointerCapture(e.pointerId); document.body.classList.add('drag-w'); const mv = (x: PointerEvent) => setW(lim(innerWidth - x.clientX)); el.addEventListener('pointermove', mv); el.addEventListener('pointerup', () => { el.removeEventListener('pointermove', mv); document.body.classList.remove('drag-w'); }, { once: true }); }} /><Panel /></div> : null;
+}
+export function App() {
+  const s = useApp(), [drop, setDrop] = useState(false), depth = useRef(0); useTheme(); useEffect(() => { void boot(); }, []);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (!(e.ctrlKey || e.metaKey) || e.altKey || !get().settings?.onboarded) return; const k = e.key.toLowerCase(), m = document.querySelector('dialog[open]'); const run = (f: () => void) => { e.preventDefault(); f(); };
+      if (k === '.') run(stop); else if (e.shiftKey && k === 'd') run(() => void toggleVoice()); else if (m) return; else if (k === 'n') run(newSession); else if (k === 'k') run(() => set({ palette: true })); else if (k === ',') run(() => set({ settingsTab: 'models' })); else if (k === 'b' && !e.shiftKey) run(toggleSide); else if (k === 'j') run(() => set({ panel: !get().panel })); else { const d = /^Digit([1-6])$/.exec(e.code); if (d) run(() => show(TABS[Number(d[1]) - 1].id)); } };
+    const has = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files'), enter = (e: DragEvent) => { if (has(e)) { depth.current++; setDrop(true); } }, leave = (e: DragEvent) => { if (has(e) && --depth.current <= 0) { depth.current = 0; setDrop(false); } }, over = (e: DragEvent) => { if (has(e)) e.preventDefault(); };
+    const down = (e: DragEvent) => { if (!has(e)) return; e.preventDefault(); depth.current = 0; setDrop(false); const f = [...e.dataTransfer!.files]; if ((e.target as HTMLElement).closest?.('.files')) void imp(f); else void attach(f); };
+    addEventListener('keydown', key); addEventListener('dragenter', enter); addEventListener('dragleave', leave); addEventListener('dragover', over); addEventListener('drop', down); return () => { removeEventListener('keydown', key); removeEventListener('dragenter', enter); removeEventListener('dragleave', leave); removeEventListener('dragover', over); removeEventListener('drop', down); };
+  }, []);
+  if (s.fatal) return <div className="fatal"><h1>L’application n’a pas pu ouvrir vos données</h1><p>{s.fatal}</p><p>Rien n’a été effacé.</p></div>; if (!s.ready) return null;
+  return <MotionConfig reducedMotion={s.settings.reduceMotion ? 'always' : 'user'}>{!s.settings.onboarded ? <Welcome /> : <><Top /><Update /><main><AnimatePresence initial={false}>{s.sidebar && <Side key="side" />}</AnimatePresence><Chat /><Split /></main>{s.settingsTab && <SettingsModal />}{s.projectDialog && <ProjectDialog mode={s.projectDialog} />}{s.palette && <Palette />}</>}
+    {drop && <div className="drop"><p>Déposez vos fichiers<small>Dans la discussion pour les montrer à l’agent, dans l’onglet Fichiers pour les copier dans le projet.</small></p></div>}
+    <Toasts /></MotionConfig>;
+}
+async function imp(files: File[]) { let n = 0; for (const f of files) await attempt(async () => { if (f.size > 100_000_000) throw new Error(`« ${f.name} » dépasse 100 Mo.`); await call('files.import', get().projectId, f.name, await toBase64(f)); n++; }); if (n) toast(`${n} fichier${n > 1 ? 's' : ''} copié${n > 1 ? 's' : ''} dans le projet.`, 'ok'); }
+function Toasts() { const l = useApp(s => s.toasts), ref = useRef<HTMLDivElement>(null); useEffect(() => { const e = ref.current as any; if (!e?.showPopover) return; try { if (l.length) { if (e.matches(':popover-open')) e.hidePopover(); e.showPopover(); } else e.hidePopover(); } catch { /* déjà fermé */ } }, [l]); return <div className="toasts" popover="manual" ref={ref} aria-live="polite">{l.map(t => <motion.div key={t.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`toast ${t.level}`}><div><b>{t.text}</b>{t.hint && <small>{t.hint}</small>}{t.url && <button type="button" className="link" onClick={() => void attempt(() => call('preview.external', t.url!))}>Ouvrir la page</button>}</div><button type="button" aria-label="Fermer" onClick={() => closeToast(t.id)}>×</button></motion.div>)}</div>; }
