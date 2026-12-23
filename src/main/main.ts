@@ -33,7 +33,7 @@ async function start() {
   });
   protocol.handle('app', async r => { const u = new URL(r.url), f = path.join(UI, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname)); if (u.host !== 'studio' || !inside(UI, f)) return new Response('', { status: 403 }); try { return new Response(new Uint8Array(await fs.readFile(f)), { headers: { 'content-type': MIME[path.extname(f)] ?? 'application/octet-stream' } }); } catch { return new Response('', { status: 404 }); } });
   const mine = (o?: string) => !!o && o.startsWith(ORIGIN), ok = ['media', 'clipboard-sanitized-write'];
-  session.defaultSession.setPermissionRequestHandler((_w, p, cb, d) => cb(mine(d.requestingUrl) && ok.includes(p) && !(d as any).mediaTypes?.includes('video')));
+  session.defaultSession.setPermissionRequestHandler((_w, p, cb, d) => cb(mine(d.requestingUrl) && d.isMainFrame !== false && ok.includes(p)));
   session.defaultSession.setPermissionCheckHandler((_w, p, o) => mine(o) && ok.includes(p));
   open();
 }

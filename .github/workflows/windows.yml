@@ -24,10 +24,42 @@ jobs:
         run: |
           p=non; if [ "$GITHUB_REF" = refs/heads/main ] && [ "$PUBLICATION" = oui ]; then p=oui; fi
           echo "publier=$p" >> "$GITHUB_OUTPUT"; echo "::notice title=publication::publication autorisée : $p"
+  # Vrai moteur et vrai modèle français, avec un micro simulé par une voix de synthèse naturelle.
+  voix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - uses: actions/cache@v4
+        with: { path: 'out/voix', key: "voix-${{ runner.os }}-${{ hashFiles('scripts/whisper.mjs') }}" }
+      - run: node scripts/whisper.mjs
+      - name: Voix et modèle
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install piper-tts numpy && mkdir -p voix && cd voix
+          /tmp/v/bin/python -m piper.download_voices fr_FR-siwis-medium en_US-lessac-medium
+          /tmp/v/bin/python -m piper -m fr_FR-siwis-medium -f fr.wav -- "Bonjour. Prépare un examen de mathématiques sur les fonctions, avec quatre exercices et un corrigé séparé."
+          /tmp/v/bin/python -m piper -m en_US-lessac-medium -f en.wav -- "Hello. Please create a small website for my school, with a contact page."
+          /tmp/v/bin/python - <<'PY'
+          import wave, numpy as np
+          for n in ('fr', 'en'):
+              w = wave.open(n + '.wav'); r = w.getframerate(); x = np.frombuffer(w.readframes(-1), np.int16).astype(float); m = int(len(x) * 16000 / r); o = wave.open(n + '16.wav', 'w'); o.setparams((1, 2, 16000, 0, 'NONE', '')); o.writeframes(np.interp(np.arange(m) * r / 16000, np.arange(len(x)), x).astype(np.int16).tobytes()); o.close()
+          PY
+          u=$(grep -o "https://huggingface[^']*" ../src/shared/speech.ts); curl -fsSL -o small.bin "${u}ggml-small-q5_1.bin"; h=$(sha256sum small.bin | cut -d' ' -f1); echo "::notice title=modele::$h $(stat -c %s small.bin)"; grep -q "$h" ../src/shared/speech.ts
+      - name: Dictée, enregistreur et pièces jointes
+        env: { WHISPER_EXE: '${{ github.workspace }}/out/voix/rapide/whisper-cli', MODELE: 'small=${{ github.workspace }}/voix/small.bin', VOIX_FR: '${{ github.workspace }}/voix/fr16.wav', VOIX_EN: '${{ github.workspace }}/voix/en16.wav', ATTENDU_FR: 'examen,mathématiques,fonctions', ATTENDU_EN: 'website,school,contact' }
+        run: |
+          node scripts/build.mjs --harness > /dev/null; set +e
+          node scripts/voice-check.mjs captures > v.log 2>&1; a=$?; node scripts/attach-check.mjs captures > a.log 2>&1; b=$?
+          for f in v a; do echo "::notice title=$f::$(cut -c1-300 $f.log | tr '\n' '~' | sed 's/%/%25/g;s/~/%0A/g')"; done; exit $((a + b))
+      - uses: actions/upload-artifact@v4
+        with: { name: voix, path: 'voix/*.wav', retention-days: 3 }
   installateur:
-    needs: version
+    needs: [version, voix]
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions: { contents: read, checks: write, actions: read }
     env: { NUMERO: '${{ needs.version.outputs.numero }}', SUIVANT: '${{ needs.version.outputs.suivant }}', DEPOT: '${{ needs.version.outputs.depot }}' }
     steps:
@@ -38,6 +70,14 @@ jobs:
       - name: Construction
         shell: bash
         run: node scripts/build.mjs && npx tsc --noEmit
+      - uses: actions/cache@v4
+        with: { path: 'out/voix', key: "voix-${{ runner.os }}-${{ hashFiles('scripts/whisper.mjs') }}" }
+      - name: Moteur vocal
+        run: node scripts/whisper.mjs
+      - uses: actions/download-artifact@v4
+        with: { name: voix, path: voix }
+      # Carte son et micro virtuels : la machine d'essai n'en a pas.
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925
       - name: Tests du noyau sous Windows
         shell: bash
         run: |

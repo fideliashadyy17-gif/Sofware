@@ -1,10 +1,11 @@
 /** Services d'Electron fournis au noyau : chiffrement, PDF, captures, dialogues. */
-import { app, BrowserWindow, dialog, net, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, desktopCapturer, dialog, net, safeStorage, screen, session, shell, systemPreferences } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Host } from '../core/host';
+import { StudioError } from '../core/util';
 import { OVERFLOW_JS } from './overflow';
 
 const limit = <T>(p: Promise<T>, ms: number, what: string) => { let t: NodeJS.Timeout; return Promise.race([p, new Promise<never>((_, j) => { t = setTimeout(() => j(new Error(`${what} : délai dépassé.`)), ms); })]).finally(() => clearTimeout(t)); };
@@ -47,6 +48,16 @@ export function electronHost(win: () => BrowserWindow | undefined): Host {
     async openPath(p) { const e = await shell.openPath(p); if (e) throw new Error(`Ouverture impossible : ${e}`); }, async openExternal(u) { if (!/^(https?|mailto):/i.test(u)) throw new Error('Adresse non autorisée.'); await shell.openExternal(u); }, showInFolder: p => shell.showItemInFolder(p), trash: p => shell.trashItem(p),
     pickFolder: async () => (await ask({ title: 'Choisir le dossier du projet', properties: ['openDirectory', 'createDirectory'] })).filePaths[0] ?? null, pickFiles: async () => (await ask({ properties: ['openFile', 'multiSelections'] })).filePaths,
     saveAs: async name => { const w = win(), o = { defaultPath: path.join(app.getPath('documents'), name) }, r = await (w ? dialog.showSaveDialog(w, o) : dialog.showSaveDialog(o)); return r.canceled ? null : r.filePath; },
+    whisper: ['rapide', 'compatible'].map(n => path.join(process.resourcesPath, 'voix', n, 'whisper-cli.exe')),
+    mediaStatus: k => systemPreferences.getMediaAccessStatus(k),
+    openMediaSettings: k => shell.openExternal({ microphone: 'ms-settings:privacy-microphone', camera: 'ms-settings:privacy-webcam', sound: 'ms-settings:sound' }[k]),
+    async captureSources() { const own = win()?.getMediaSourceId(), l = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } }); return l.filter(s => s.id !== own && !s.thumbnail.isEmpty()).map(s => ({ id: s.id, name: s.name, kind: s.id.startsWith('screen') ? 'screen' as const : 'window' as const, thumb: s.thumbnail.toDataURL() })); },
+    /** Agent Studio s'efface le temps d'une capture d'écran, pour montrer ce qu'il y a derrière. */
+    async capture(id) {
+      const w = win(), full = id.startsWith('screen'), size = screen.getAllDisplays().reduce((m, d) => ({ width: Math.max(m.width, Math.round(d.size.width * d.scaleFactor)), height: Math.max(m.height, Math.round(d.size.height * d.scaleFactor)) }), { width: 1280, height: 720 }), was = !!w?.isVisible();
+      if (full && was) { w!.hide(); await new Promise(r => setTimeout(r, 380)); }
+      try { const s = (await desktopCapturer.getSources({ types: [full ? 'screen' : 'window'], thumbnailSize: size })).find(x => x.id === id); if (!s || s.thumbnail.isEmpty()) throw new StudioError('capture', 'Cette fenêtre n’est plus visible.', 'Rouvrez-la, puis recommencez.'); return s.thumbnail.toPNG(); } finally { if (full && was) { w!.show(); w!.focus(); } }
+    },
     documentsDir: app.getPath('documents'), version: app.getVersion(),
   };
 }

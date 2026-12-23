@@ -4,7 +4,7 @@ import { ApiError, call, onEvent } from './bridge';
 
 export type Tab = 'plan' | 'files' | 'preview' | 'docs' | 'terminal' | 'history';
 export type SettingsTab = 'models' | 'connectors' | 'look' | 'budget' | 'access' | 'voice' | 'data';
-export interface Toast { id: number; level: 'info' | 'error' | 'ok'; text: string; hint?: string; url?: string }
+export interface Toast { id: number; level: 'info' | 'error' | 'ok'; text: string; hint?: string; url?: string; act?: { label: string; run: () => void } }
 export interface ProcView { id: string; projectId: string; command: string; running: boolean; url?: string; log: string }
 const zero: Usage = { input: 0, output: 0, cost: 0, unpriced: 0 };
 
@@ -15,16 +15,18 @@ export interface State {
   running: Record<string, string>; pauses: Record<string, PauseState>; clocks: Record<string, { t0: number; idle: number; since?: number }>; access: Access; askFull: boolean; permissions: PermissionRequest[]; questions: Question[];
   tab: Tab; panel: boolean; sidebar: boolean; settingsTab: SettingsTab | null; palette: boolean; projectDialog: 'new' | 'edit' | null; docId: string | null; file: string | null;
   filesTick: number; docsTick: number; changesTick: number; procs: Record<string, ProcView>; toasts: Toast[]; update: UpdateState;
-  draft: string; attachments: Attachment[]; listening: boolean; dirtyFile: boolean;
+  draft: string; attachments: Attachment[]; dirtyFile: boolean;
+  dictation: { phase: 'starting' | 'on' | 'finishing'; pending: number; silent: boolean; device: string } | null; audio: { state: 'record' | 'reading'; name: string } | { state: 'review'; name: string; pcm: Int16Array } | null; speechSetup: boolean; speechDl: { id: 'base' | 'small'; done: number } | null; speechTick: number;
+  preview: Attachment | null; capture: 'screen' | 'camera' | null; reading: string | null;
 }
 export const useApp = create<State>(() => ({
   ready: false, version: '', windows: true, encryption: true, settings: null as any, providers: [], projects: [], sessions: [], connectors: [], mcp: [], mcpStates: {}, projectId: '', sessionId: null, items: [], plan: [], usage: zero, run: zero,
-  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], listening: false, dirtyFile: false,
+  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, preview: null, capture: null, reading: null,
 }));
 export const set = useApp.setState, get = useApp.getState;
 
 let tid = 0;
-export function toast(text: string, level: Toast['level'] = 'info', hint?: string, url?: string) { const id = ++tid; set(s => ({ toasts: [...s.toasts.slice(-3), { id, level, text, hint, url }] })); setTimeout(() => closeToast(id), level === 'error' ? 9000 : 4000); }
+export function toast(text: string, level: Toast['level'] = 'info', hint?: string, url?: string, act?: Toast['act']) { const id = ++tid; set(s => ({ toasts: [...s.toasts.slice(-3), { id, level, text, hint, url, act }] })); setTimeout(() => closeToast(id), level === 'error' ? 9000 : 4000); }
 export const closeToast = (id: number) => set(s => ({ toasts: s.toasts.filter(t => t.id !== id) }));
 export const fail = (e: unknown) => { const x = e as ApiError; toast(x?.message || 'Une erreur est survenue.', 'error', x?.hint, x?.url); };
 /** Exécute une action et affiche clairement son erreur éventuelle. */
@@ -88,6 +90,7 @@ function listen() {
     switch (k) {
       case 'item': { if (!here) return; buf.delete(d.item.id); const i = s.items.findIndex(x => x.id === d.item.id); set({ items: i < 0 ? [...s.items, d.item] : s.items.map((x, j) => (j === i ? d.item : x)) }); break; }
       case 'delta': if (here) { buf.set(d.itemId, (buf.get(d.itemId) ?? '') + d.text); timer ??= setTimeout(flush, 45); } break;
+      case 'speech': set(d.type === 'download' ? { speechDl: { id: d.id, done: d.done } } : { speechDl: null, speechTick: s.speechTick + 1 }); break;
       case 'session': set({ sessions: [d, ...s.sessions.filter(x => x.id !== d.id)].sort((a, b) => b.updatedAt - a.updatedAt) }); break;
       case 'plan': if (here) set({ plan: d.plan, ...(d.plan.length && !s.plan.length && !s.panel ? { panel: true, tab: 'plan' as Tab } : {}) }); break;
       case 'usage': if (here) set({ usage: d.usage, run: d.run }); break;

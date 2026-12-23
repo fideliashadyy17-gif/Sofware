@@ -4,6 +4,8 @@ copyright: Agent Studio
 directories: { output: dist, buildResources: resources }
 files: [out/main/**, out/ui/**, package.json]
 asar: true
+# Moteur de transcription (whisper.cpp, licence MIT), construit par scripts/whisper.mjs.
+extraResources: [{ from: out/voix, to: voix }]
 npmRebuild: false
 electronLanguages: [fr, en-US]
 electronFuses:

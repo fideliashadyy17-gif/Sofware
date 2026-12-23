@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { run } from '../src/core/shell';
 import { isWin } from '../src/core/util';
-import { Voice } from '../src/core/voice';
+import { windowsLangs, windowsTranscribe } from '../src/core/voice';
 import { tmp } from './util';
 test.skipIf(!isWin)('Windows : commandes en UTF-8, avec guillemets', async () => {
   const d = await tmp(), r = await run('echo "été à l’école" && node -e "console.log(1+1)"', d, 20_000, new AbortController().signal); expect(r.code).toBe(0); expect(r.output).toMatch(/été à l’école/); expect(r.output).toMatch(/2/);
@@ -14,5 +14,5 @@ test.skipIf(!isWin)('Windows : arrêt de toute l’arborescence d’une commande
 });
 test.skipIf(!isWin)('Windows : la dictée reconnaît une phrase enregistrée (anglais)', async () => {
   const wav = path.join(await tmp(), 'voix.wav'); execFileSync('powershell.exe', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;$s.SetOutputToWaveFile('${wav}');$s.Speak('Hello, please open the document');$s.Dispose()`]);
-  const ev: any[] = []; await new Promise<void>(r => { const v = new Voice(e => { ev.push(e); if (e.type === 'end') r(); }); v.start('en-US', wav); }); expect(ev[0]).toMatchObject({ type: 'ready' }); expect(ev.filter(e => e.type === 'final').map(e => e.text).join(' ')).toMatch(/document/i);
+  expect(await windowsLangs()).toContain('en'); expect(await windowsTranscribe(wav, 'en-US', new AbortController().signal)).toMatch(/document/i);
 }, 90_000);

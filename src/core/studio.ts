@@ -13,20 +13,21 @@ import { Vercel } from './connectors/vercel';
 import { Documents } from './docs/manager';
 import { pdfText } from './docs/pdf';
 import type { Host } from './host';
+import { officeText } from './office';
 import { Permissions } from './permissions';
 import { Preview } from './preview';
 import { Llm } from './providers';
 import { Processes, Terminals } from './shell';
 import { Journal, Store, Vault } from './store';
-import { docxText, resolveIn } from './tools';
+import { resolveIn } from './tools';
 import { clip, IGNORED, inside, looksBinary, readJson, realish, StudioError, uid, writeAtomic } from './util';
-import { Voice } from './voice';
+import { Speech } from './speech';
 
 export class Studio {
   private bus = new EventEmitter();
   store: Store; vault: Vault; journal: Journal; permissions: Permissions; checkpoints: Checkpoints; llm: Llm; agent: Agent; docs: Documents;
   processes = new Processes((e, d) => this.emit(e, d)); terminals = new Terminals((e, d) => this.emit(e, d));
-  preview = new Preview(id => this.touched(id)); mcp: Mcp; github: GitHub; vercel: Vercel; supabase: Supabase; voice = new Voice(e => this.emit('voice', e));
+  preview = new Preview(id => this.touched(id)); mcp: Mcp; github: GitHub; vercel: Vercel; supabase: Supabase; speech: Speech;
   private questions = new Map<string, { q: Question; done: (a: string) => void }>();
 
   constructor(readonly host: Host, readonly dir: string) {
@@ -37,6 +38,7 @@ export class Studio {
     this.llm = new Llm(host.fetch); this.docs = new Documents(path.join(dir, 'documents'), host, () => this.store.config.settings, m => this.emit('document', m));
     this.mcp = new Mcp(host, k => this.vault.get(k), s => this.emit('mcp', s)); const tok = (k: string) => () => { const t = this.vault.get(`conn:${k}`); if (!t) throw new StudioError('connector', 'Service non connecté.', 'Connectez-le dans Réglages › Connecteurs.'); return t; };
     this.github = new GitHub(host, tok('github')); this.vercel = new Vercel(host, tok('vercel')); this.supabase = new Supabase(host, tok('supabase')); this.agent = new Agent(this);
+    this.speech = new Speech(path.join(dir, 'modeles-voix'), host, e => this.emit('speech', e), { settings: () => this.store.config.settings, providers: () => this.providers(), key: id => this.vault.get(`key:${id}`) });
   }
   emit<K extends keyof Events>(k: K, d: Events[K]) { this.bus.emit('*', k, d); }
   onAny(cb: (k: keyof Events, d: any) => void) { this.bus.on('*', cb); return () => { this.bus.off('*', cb); }; }
@@ -48,7 +50,7 @@ export class Studio {
     if (!this.store.config.settings.onboarded && (await this.store.listSessions()).length) { this.store.config.settings.onboarded = true; await this.store.save(); }
     for (const s of this.store.config.mcp) if (s.enabled) void this.mcp.connect(s);
   }
-  async dispose() { this.agent.stop(); this.voice.stop(); this.processes.stopAll(); this.terminals.closeAll(); this.preview.stopAll(); await Promise.all([this.mcp.closeAll().catch(() => {}), this.store.flushAll().catch(() => {})]); }
+  async dispose() { this.agent.stop(); this.speech.cancel(); this.speech.cancelInstall(); this.processes.stopAll(); this.terminals.closeAll(); this.preview.stopAll(); await Promise.all([this.mcp.closeAll().catch(() => {}), this.store.flushAll().catch(() => {})]); }
 
   project(id: string): Project { const p = this.store.config.projects.find(x => x.id === id); if (!p) throw new StudioError('project', 'Projet introuvable.'); if (!existsSync(p.path)) throw new StudioError('project', `Le dossier du projet « ${p.name} » n’existe plus.`, p.path); return p; }
   model(ref: ModelRef) {
@@ -143,7 +145,12 @@ export function createApi(s: Studio) {
     'agent.stop': async (id?: string) => { s.agent.stop(id); }, 'agent.pause': async (id: string) => s.agent.pause(id), 'agent.resume': async (id: string, text = '', attachments: Attachment[] = []) => { await s.agent.resume(id, text, attachments); },
     'permission.answer': async (id: string, d: Decision) => { s.permissions.answer(id, d); },
     'question.answer': async (id: string, a: string) => { (s as any).questions.get(id)?.done(a); },
-    'attachment.read': async (name: string, base64: string): Promise<Attachment> => { const b = Buffer.from(base64, 'base64'), ext = path.extname(name).toLowerCase(); if (ext === '.pdf') return { name, kind: 'text', mime: 'text/plain', data: clip(await pdfText(b).catch(() => { throw new StudioError('file', `« ${name} » est illisible ou protégé.`); }), 80_000) }; if (ext === '.docx') return { name, kind: 'text', mime: 'text/plain', data: clip(docxText(b), 80_000) }; if (looksBinary(b)) throw new StudioError('file', `« ${name} » ne peut pas être lu.`, 'Formats acceptés : images, PDF, Word (.docx), texte et code.'); return { name, kind: 'text', mime: 'text/plain', data: clip(b.toString('utf8'), 80_000) }; },
+    'attachment.read': async (name: string, base64: string): Promise<Attachment> => {
+      const b = Buffer.from(base64, 'base64'), ext = path.extname(name).toLowerCase(), out = (t: string, x: Partial<Attachment> = {}): Attachment => ({ name, kind: 'text', mime: 'text/plain', data: clip(t, 80_000), ...x });
+      if (ext === '.pdf') { const t = await pdfText(b).catch(() => { throw new StudioError('file', `« ${name} » est illisible ou protégé.`); }); return out(t, t.replace(/— Page \d+ —|\s/g, '').length < 40 ? { scanned: true } : {}); }
+      const office = officeText(ext, b); if (office !== undefined) { if (!office.trim()) throw new StudioError('file', `« ${name} » ne contient aucun texte.`); return out(office); }
+      if (looksBinary(b)) throw new StudioError('file', `« ${name} » ne peut pas être lu.`, 'Formats acceptés : images, audio, PDF, Word, Excel, PowerPoint, texte et code.'); return out(b.toString('utf8'));
+    },
     // ── Autorisations et journal ──
     /** Niveau d'accès. Seule l'interface appelle ceci ; l'accès total exige une confirmation explicite. */
     'access.set': async (mode: AccessMode, folders?: string[], confirmed = false) => {
@@ -184,8 +191,11 @@ export function createApi(s: Studio) {
     'mcp.toggle': async (id: string, on: boolean) => { const x = cfg().mcp.find(q => q.id === id); if (!x) return cfg().mcp; x.enabled = on; await save(); if (on) await s.mcp.connect(x); else await s.mcp.disconnect(id); return cfg().mcp; },
     'mcp.remove': async (id: string) => { await s.mcp.disconnect(id); const x = cfg().mcp.find(q => q.id === id); for (const k of [`mcp:${id}:token`, ...(x?.envKeys ?? []).map(e => `mcp:${id}:env:${e}`)]) if (s.vault.has(k)) await s.vault.delete(k); cfg().mcp = cfg().mcp.filter(q => q.id !== id); await save(); return cfg().mcp; },
     // ── Voix ──
-    'voice.start': async () => s.voice.start(cfg().settings.voice.lang), 'voice.stop': async () => s.voice.stop(),
-    'voice.transcribe': async (base64: string, mime: string) => { const v = cfg().settings.voice, p = cfg().providers.find(x => x.id === v.providerId); if (!p) throw new StudioError('voice', 'Choisissez d’abord un service de transcription dans Réglages › Voix.'); const f = new FormData(); f.append('file', new Blob([Buffer.from(base64, 'base64')], { type: mime }), mime.includes('wav') ? 'voix.wav' : 'voix.webm'); f.append('model', v.model); f.append('language', v.lang.slice(0, 2)); let r: Response; try { r = await s.host.fetch(p.baseUrl.replace(/\/+$/, '') + '/audio/transcriptions', { method: 'POST', headers: { authorization: `Bearer ${s.vault.get(`key:${p.id}`) ?? ''}` }, body: f, signal: AbortSignal.timeout(60_000) }); } catch { throw new StudioError('network', `Connexion à ${p.name} impossible.`, 'Vérifiez votre connexion Internet.'); } if (!r.ok) { const { httpError } = await import('./providers'); throw httpError(p, r.status, await r.text()); } return String(((await r.json()) as any).text ?? '').trim(); },
+    'speech.state': () => s.speech.state(), 'speech.install': (id: 'base' | 'small') => s.speech.install(id), 'speech.cancelInstall': async () => s.speech.cancelInstall(), 'speech.remove': async (id: 'base' | 'small') => { await s.speech.remove(id); return s.speech.state(); },
+    'speech.transcribe': (base64: string, lang: string) => s.speech.transcribe(base64, lang), 'speech.cancel': async () => s.speech.cancel(),
+    // ── Micro, caméra, écran : seulement à la demande de l'utilisateur ──
+    'media.status': async (k: 'microphone' | 'camera') => s.host.mediaStatus(k), 'media.settings': (k: 'microphone' | 'camera' | 'sound') => s.host.openMediaSettings(k),
+    'capture.list': () => s.host.captureSources(), 'capture.take': async (id: string) => (await s.host.capture(id)).toString('base64'),
     // ── Données ──
     /** Sauvegarde complète, sans aucune clé. */
     'data.export': async () => { const f = await s.host.saveAs(`agent-studio-sauvegarde-${new Date().toLocaleDateString('sv')}.zip`); if (!f) return null; await s.store.flushAll(); const z: Record<string, Uint8Array> = {}; const walk = async (d: string) => { for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) { const p = path.join(d, e.name), rel = path.relative(s.dir, p).split(path.sep).join('/'); if (e.isDirectory()) { if (['sessions', 'documents', 'sauvegardes'].includes(rel.split('/')[0])) await walk(p); } else if (/^(config\.json|sessions\.json|usage\.jsonl|journal\.jsonl)$/.test(rel) || /^(sessions|documents|sauvegardes)\//.test(rel)) z[rel] = new Uint8Array(await fs.readFile(p)); } }; await walk(s.dir); z['LISEZ-MOI.txt'] = strToU8('Sauvegarde Agent Studio. Les clés API ne sont pas incluses.'); await writeAtomic(f, Buffer.from(zipSync(z, { level: 6 }))); return f; },

@@ -1,33 +1,53 @@
-import { call, onEvent } from './bridge';
-import { attempt, fail, get, newSession, pause, resume, send, set, show, stop, toast, type Tab } from './store';
+import { Phrases, RATE } from '../shared/speech';
+import { MediaError, mediaError, mediaFail, Mic, toWav } from './audio';
+import { call } from './bridge';
+import { fail, get, newSession, pause, resume, send, set, show, stop, toast, type Tab } from './store';
 import { toBase64 } from './ui';
 
-const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim();
-const TABS: [RegExp, Tab][] = [[/plan/, 'plan'], [/fichiers?/, 'files'], [/apercu/, 'preview'], [/documents?/, 'docs'], [/terminal/, 'terminal'], [/historique/, 'history']];
+const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim();
+const TABS: [RegExp, Tab][] = [[/plan/, 'plan'], [/fichiers?|files/, 'files'], [/apercu|preview/, 'preview'], [/documents?/, 'docs'], [/terminal/, 'terminal'], [/historique|history/, 'history']];
 /** Ordres reconnus. La phrase entière doit correspondre, pour ne pas déclencher un ordre en dictant. */
 export function voiceCommand(t: string): boolean {
   const n = norm(t);
   if (/^(arrete|arreter|arretez|stop|stoppe)( tout| la tache)?$/.test(n)) stop();
   else if (/^(pause|mets en pause|mettre en pause)$/.test(n)) pause();
   else if (/^(continue|continuer|continuez|reprends|reprendre)$/.test(n) && get().sessionId && get().pauses[get().sessionId!]) void resume();
-  else if (/^(envoie|envoyer|envoyez)( le message)?$/.test(n)) void send();
-  else if (/^(efface|effacer)( tout| le texte)?$/.test(n)) set({ draft: '' });
-  else if (/^nouvelle (discussion|conversation)$/.test(n)) newSession();
-  else { const x = /^(?:ouvre|ouvrir|affiche|afficher|montre|montrer) (?:le |la |les |l'|l )?(\w+)$/.exec(n), y = x && TABS.find(([r]) => r.test(x[1])); if (!y) return false; show(y[1]); }
+  else if (/^(envoie|envoyer|envoyez|send)( le message)?$/.test(n)) void send();
+  else if (/^(efface|effacer|clear)( tout| le texte)?$/.test(n)) set({ draft: '' });
+  else if (/^(nouvelle (discussion|conversation)|new chat)$/.test(n)) newSession();
+  else { const x = /^(?:ouvre|ouvrir|affiche|afficher|montre|montrer|open|show) (?:le |la |les |the |l'|l )?(\w+)$/.exec(n), y = x && TABS.find(([r]) => r.test(x[1])); if (!y) return false; show(y[1]); }
   toast(`Commande vocale : ${t}`, 'ok'); return true;
 }
 const heard = (t: string) => { if (t && !voiceCommand(t)) set(s => ({ draft: (s.draft.trim() ? s.draft.trimEnd() + ' ' : '') + t })); };
-onEvent((k, d: any) => { if (k !== 'voice') return; if (d.type === 'final') heard(d.text); if (d.type === 'error') toast(d.text, 'error'); if (d.type === 'error' || d.type === 'end') set({ listening: false }); });
 
-let rec: MediaRecorder | undefined;
-export async function toggleVoice() {
-  const v = get().settings.voice;
-  if (get().listening) { if (rec) rec.stop(); else void attempt(() => call('voice.stop')); set({ listening: false }); return; }
-  if (v.engine === 'windows') { set({ listening: true }); try { await call('voice.start'); } catch (e) { set({ listening: false }); fail(e); } return; }
-  if (!v.providerId) { toast('Choisissez un service de transcription.', 'error'); set({ settingsTab: 'voice' }); return; }
-  try {
-    const st = await navigator.mediaDevices.getUserMedia({ audio: true }), parts: Blob[] = []; rec = new MediaRecorder(st); rec.ondataavailable = e => parts.push(e.data);
-    rec.onstop = async () => { st.getTracks().forEach(t => t.stop()); const type = rec!.mimeType; rec = undefined; const b = new Blob(parts, { type }); if (b.size < 1500) return; const t = await attempt(async () => call('voice.transcribe', await toBase64(b), type)); if (t) heard(t); };
-    rec.start(); set({ listening: true });
-  } catch { toast('Microphone inaccessible.', 'error', 'Autorisez le microphone dans Paramètres Windows › Confidentialité.'); }
+let mic: Mic | undefined, phrases = new Phrases(), chain: Promise<unknown> = Promise.resolve(), run = 0;
+export const dictationMic = () => mic;
+const patch = (x: Partial<NonNullable<ReturnType<typeof get>['dictation']>>) => set(s => ({ dictation: s.dictation && { ...s.dictation, ...x } }));
+function queue(m: Mic, [a, b]: [number, number], id: number) {
+  patch({ pending: (get().dictation?.pending ?? 0) + 1 }); const lang = get().settings.voice.lang;
+  chain = chain.then(async () => {
+    if (id !== run) return;
+    try { const t = await call('speech.transcribe', await toBase64(toWav(m.slice(Math.max(0, a - RATE / 5), b))), lang); if (id === run) heard(t); }
+    // Rien n'est perdu : l'enregistrement complet s'ouvre, pour l'écouter ou réessayer.
+    catch (e) { if (id !== run) return; run++; const pcm = m.slice(); m.close(); mic = undefined; set({ dictation: null, audio: { state: 'review', name: 'Dictée', pcm } }); fail(e); }
+    finally { if (id === run) patch({ pending: Math.max(0, (get().dictation?.pending ?? 1) - 1) }); }
+  });
 }
+export async function startVoice() {
+  if (get().dictation) return; const id = ++run; phrases = new Phrases(); chain = Promise.resolve(); set({ dictation: { phase: 'starting', pending: 0, silent: false, device: '' } });
+  try {
+    const st = await call('speech.state'); if (id !== run) return; if (!st.ready) { set({ dictation: null, speechSetup: true }); return; }
+    const m = await Mic.open({ onBlock: (m, l, n) => { const p = phrases.feed(l, n); if (p) queue(m, p, id); const quiet = m.seconds > 3 && m.top < 0.0015; if (quiet !== get().dictation?.silent) patch({ silent: quiet }); }, onLost: () => { toast('Le micro a été débranché.', 'error', 'Ce que vous avez déjà dit est conservé.'); void finishVoice(); } });
+    if (id !== run) return m.close(); mic = m; patch({ phase: 'on', device: m.name });
+  } catch (e: any) { if (id !== run) return; set({ dictation: null }); if (e instanceof MediaError) mediaFail(e); else fail(e); }
+}
+export async function finishVoice() {
+  const m = mic, id = run; if (!m || get().dictation?.phase !== 'on') return; patch({ phase: 'finishing' });
+  // Les derniers sons prononcés avant le clic arrivent encore pendant un court instant.
+  await new Promise(r => setTimeout(r, 180)); if (id !== run) return; const last = phrases.end(); if (last) queue(m, last, id); m.close(); mic = undefined; await chain; if (id !== run) return; run++; set({ dictation: null });
+  if (!phrases.spoke && m.top < 0.0015 && ['denied', 'restricted'].includes(await call('media.status', 'microphone').catch(() => ''))) mediaFail(await mediaError({ name: 'NotAllowedError' }, 'microphone'));
+  else if (!phrases.spoke) toast(m.top < 0.0015 ? 'Aucun son reçu.' : 'Aucune parole entendue.', 'error', m.top < 0.0015 ? `« ${m.name || 'Le micro'} » est peut-être coupé. Essayez-le dans Réglages › Voix.` : 'Rapprochez-vous du micro et parlez un peu plus fort.', undefined, { label: 'Essayer mon micro', run: () => set({ settingsTab: 'voice' }) });
+  document.querySelector<HTMLTextAreaElement>('#composer')?.focus();
+}
+export function cancelVoice() { run++; mic?.close(); mic = undefined; void call('speech.cancel').catch(() => {}); set({ dictation: null }); }
+export const toggleVoice = async () => { const d = get().dictation; if (!d) return startVoice(); if (d.phase === 'on') return finishVoice(); if (d.phase === 'starting') cancelVoice(); };

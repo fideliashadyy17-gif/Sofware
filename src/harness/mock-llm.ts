@@ -10,6 +10,7 @@ export async function mockLlm(brain: Brain, port = 0) {
     if (/mauvaise-cle/.test(key)) return J(401, { error: { code: 'invalid_or_inactive_api_key', message: `invalid key ${key}`, type: 'invalid_request_error' } });
     if (q.url!.includes('/models')) return J(200, { data: [{ id: 'arena-auto' }, { id: 'modele-a', name: 'Modèle A', pricing: { prompt: '0.000001', completion: '0.000002' }, context_length: 200000 }, { id: 'modele-b', pricing: { prompt: '0', completion: '0' } }] });
     if (q.url!.endsWith('/key')) return J(200, { data: { limit_remaining: 4.2 } });
+    if (q.url!.endsWith('/audio/transcriptions')) { seen.push({ audio: b.length, lang: /name="language"\s+(\w+)/.exec(b)?.[1] }); return /mode-texte/.test(b) ? J(404, { error: { message: 'unknown model' } }) : J(200, { text: 'Prépare un examen de mathématiques sur les fonctions.' }); }
     const body = JSON.parse(b || '{}'), an = q.url!.endsWith('/messages'); seen.push(body);
     let t: Turn; try { t = brain({ messages: body.messages, tools: (body.tools ?? []).map((x: any) => x.function?.name ?? x.name), system: an ? body.system?.[0]?.text ?? '' : body.messages[0].content, body, n: n++, headers: q.headers }); } catch (e: any) { errors.push(e); return J(400, { error: { message: e.message } }); }
     if (t.status) return J(t.status, t.body ?? { error: { message: 'erreur' } }, t.headers); if (t.hang) return;

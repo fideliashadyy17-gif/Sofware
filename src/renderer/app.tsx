@@ -2,13 +2,15 @@ import { Check, ChevronDown, FolderPlus, PanelLeft, PanelRight, Search, Settings
 import { AnimatePresence, motion, MotionConfig } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { call } from './bridge';
-import { attach, Chat } from './chat';
+import { Chat } from './chat';
 import { AccessMenu, Controls, FullDialog, Splash, useSplash } from './control';
 import { AddKey } from './keys';
 import { Panel, TABS } from './panel';
 import { LogoField, SettingsModal, ThemePicker } from './settings';
 import { attempt, boot, closeToast, get, installUpdate, newSession, openProject, openSession, project, removeSession, saveSettings, set, setAccess, show, stop, toast, togglePause, useApp } from './store';
 import { ago, Button, Empty, Field, Icon, Logo, Modal, Pop, toBase64 } from './ui';
+import { CameraDialog, dropped, PreviewDialog, ScreenDialog } from './attach';
+import { AudioDialog, SpeechSetup } from './audio-ui';
 import { toggleVoice } from './voice';
 
 /** Sur une fenêtre étroite, les discussions et le panneau s'affichent à tour de rôle. */
@@ -94,13 +96,13 @@ export function App() {
     const key = (e: KeyboardEvent) => { if (!(e.ctrlKey || e.metaKey) || e.altKey || !get().settings?.onboarded) return; const k = e.key.toLowerCase(), m = document.querySelector('dialog[open]'); const run = (f: () => void) => { e.preventDefault(); f(); };
       if (k === '.') run(stop); else if (e.shiftKey && k === 'p') run(togglePause); else if (e.shiftKey && k === 'd') run(() => void toggleVoice()); else if (m) return; else if (k === 'n') run(newSession); else if (k === 'k') run(() => set({ palette: true })); else if (k === ',') run(() => set({ settingsTab: 'models' })); else if (k === 'b' && !e.shiftKey) run(toggleSide); else if (k === 'j') run(() => set({ panel: !get().panel })); else { const d = /^Digit([1-6])$/.exec(e.code); if (d) run(() => show(TABS[Number(d[1]) - 1].id)); } };
     const has = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files'), enter = (e: DragEvent) => { if (has(e)) { depth.current++; setDrop(true); } }, leave = (e: DragEvent) => { if (has(e) && --depth.current <= 0) { depth.current = 0; setDrop(false); } }, over = (e: DragEvent) => { if (has(e)) e.preventDefault(); };
-    const down = (e: DragEvent) => { if (!has(e)) return; e.preventDefault(); depth.current = 0; setDrop(false); const f = [...e.dataTransfer!.files]; if ((e.target as HTMLElement).closest?.('.files')) void imp(f); else void attach(f); };
+    const down = (e: DragEvent) => { if (!has(e)) return; e.preventDefault(); depth.current = 0; setDrop(false); const f = [...e.dataTransfer!.files]; if ((e.target as HTMLElement).closest?.('.files')) void imp(f); else dropped(e.dataTransfer!); };
     addEventListener('keydown', key); addEventListener('dragenter', enter); addEventListener('dragleave', leave); addEventListener('dragover', over); addEventListener('drop', down); return () => { removeEventListener('keydown', key); removeEventListener('dragenter', enter); removeEventListener('dragleave', leave); removeEventListener('dragover', over); removeEventListener('drop', down); };
   }, []);
   if (s.fatal) return <div className="fatal"><h1>L’application n’a pas pu ouvrir vos données</h1><p>{s.fatal}</p><p>Rien n’a été effacé.</p></div>; if (opening) return <Splash />;
-  return <MotionConfig reducedMotion={s.settings.reduceMotion ? 'always' : 'user'}>{!s.settings.onboarded ? <Welcome /> : <><Top /><Update /><main><AnimatePresence initial={false}>{s.sidebar && <Side key="side" />}</AnimatePresence><Chat /><Split /></main>{s.settingsTab && <SettingsModal />}{s.askFull && <FullDialog />}{s.projectDialog && <ProjectDialog mode={s.projectDialog} />}{s.palette && <Palette />}</>}
+  return <MotionConfig reducedMotion={s.settings.reduceMotion ? 'always' : 'user'}>{!s.settings.onboarded ? <Welcome /> : <><Top /><Update /><main><AnimatePresence initial={false}>{s.sidebar && <Side key="side" />}</AnimatePresence><Chat /><Split /></main>{s.settingsTab && <SettingsModal />}{s.askFull && <FullDialog />}{s.projectDialog && <ProjectDialog mode={s.projectDialog} />}{s.palette && <Palette />}{s.speechSetup && <SpeechSetup />}{s.audio && <AudioDialog />}{s.capture === 'screen' && <ScreenDialog />}{s.capture === 'camera' && <CameraDialog />}{s.preview && <PreviewDialog />}</>}
     {drop && <div className="drop"><p>Déposez vos fichiers<small>Dans la discussion pour les montrer à l’agent, dans l’onglet Fichiers pour les copier dans le projet.</small></p></div>}
     <Toasts /></MotionConfig>;
 }
 async function imp(files: File[]) { let n = 0; for (const f of files) await attempt(async () => { if (f.size > 100_000_000) throw new Error(`« ${f.name} » dépasse 100 Mo.`); await call('files.import', get().projectId, f.name, await toBase64(f)); n++; }); if (n) toast(`${n} fichier${n > 1 ? 's' : ''} copié${n > 1 ? 's' : ''} dans le projet.`, 'ok'); }
-function Toasts() { const l = useApp(s => s.toasts), ref = useRef<HTMLDivElement>(null); useEffect(() => { const e = ref.current as any; if (!e?.showPopover) return; try { if (l.length) { if (e.matches(':popover-open')) e.hidePopover(); e.showPopover(); } else e.hidePopover(); } catch { /* déjà fermé */ } }, [l]); return <div className="toasts" popover="manual" ref={ref} aria-live="polite">{l.map(t => <motion.div key={t.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`toast ${t.level}`}><div><b>{t.text}</b>{t.hint && <small>{t.hint}</small>}{t.url && <button type="button" className="link" onClick={() => void attempt(() => call('preview.external', t.url!))}>Ouvrir la page</button>}</div><button type="button" aria-label="Fermer" onClick={() => closeToast(t.id)}>×</button></motion.div>)}</div>; }
+function Toasts() { const l = useApp(s => s.toasts), ref = useRef<HTMLDivElement>(null); useEffect(() => { const e = ref.current as any; if (!e?.showPopover) return; try { if (l.length) { if (e.matches(':popover-open')) e.hidePopover(); e.showPopover(); } else e.hidePopover(); } catch { /* déjà fermé */ } }, [l]); return <div className="toasts" popover="manual" ref={ref} aria-live="polite">{l.map(t => <motion.div key={t.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className={`toast ${t.level}`}><div><b>{t.text}</b>{t.hint && <small>{t.hint}</small>}{t.act && <button type="button" className="link" onClick={() => { closeToast(t.id); t.act!.run(); }}>{t.act.label}</button>}{t.url && <button type="button" className="link" onClick={() => void attempt(() => call('preview.external', t.url!))}>Ouvrir la page</button>}</div><button type="button" aria-label="Fermer" onClick={() => closeToast(t.id)}>×</button></motion.div>)}</div>; }
