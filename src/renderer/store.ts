@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Attachment, ConnectorState, Item, McpServer, McpState, PermissionRequest, PlanTask, Project, Provider, Question, SessionMeta, Settings, UpdateState, Usage } from '../shared/types';
+import type { Access, AccessMode, Attachment, ConnectorState, Item, McpServer, McpState, PauseState, PermissionRequest, PlanTask, Project, Provider, Question, SessionMeta, Settings, UpdateState, Usage } from '../shared/types';
 import { ApiError, call, onEvent } from './bridge';
 
 export type Tab = 'plan' | 'files' | 'preview' | 'docs' | 'terminal' | 'history';
@@ -12,14 +12,14 @@ export interface State {
   ready: boolean; fatal?: string; version: string; windows: boolean; encryption: boolean;
   settings: Settings; providers: Provider[]; projects: Project[]; sessions: SessionMeta[]; connectors: ConnectorState[]; mcp: McpServer[]; mcpStates: Record<string, McpState>;
   projectId: string; sessionId: string | null; items: Item[]; plan: PlanTask[]; usage: Usage; run: Usage;
-  running: Record<string, string>; permissions: PermissionRequest[]; questions: Question[];
+  running: Record<string, string>; pauses: Record<string, PauseState>; clocks: Record<string, { t0: number; idle: number; since?: number }>; access: Access; askFull: boolean; permissions: PermissionRequest[]; questions: Question[];
   tab: Tab; panel: boolean; sidebar: boolean; settingsTab: SettingsTab | null; palette: boolean; projectDialog: 'new' | 'edit' | null; docId: string | null; file: string | null;
   filesTick: number; docsTick: number; changesTick: number; procs: Record<string, ProcView>; toasts: Toast[]; update: UpdateState;
   draft: string; attachments: Attachment[]; listening: boolean; dirtyFile: boolean;
 }
 export const useApp = create<State>(() => ({
   ready: false, version: '', windows: true, encryption: true, settings: null as any, providers: [], projects: [], sessions: [], connectors: [], mcp: [], mcpStates: {}, projectId: '', sessionId: null, items: [], plan: [], usage: zero, run: zero,
-  running: {}, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], listening: false, dirtyFile: false,
+  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], listening: false, dirtyFile: false,
 }));
 export const set = useApp.setState, get = useApp.getState;
 
@@ -33,7 +33,7 @@ export async function attempt<T>(fn: () => Promise<T>): Promise<T | undefined> {
 export const project = (s: State) => s.projects.find(p => p.id === s.projectId);
 export async function refresh() {
   const a = await call('app.state');
-  set(s => ({ version: a.version, windows: a.windows, encryption: a.encryption, settings: a.settings, providers: a.providers, projects: a.projects, sessions: a.sessions, connectors: a.connectors, mcp: a.mcp, mcpStates: Object.fromEntries(a.mcpStates.map(m => [m.id, m])), permissions: a.permissions, questions: a.questions, running: Object.fromEntries(a.running.map(id => [id, s.running[id] ?? 'En cours'])), projectId: s.projectId || ([...a.projects].sort((x, y) => y.openedAt - x.openedAt)[0]?.id ?? '') }));
+  set(s => ({ version: a.version, windows: a.windows, encryption: a.encryption, settings: a.settings, providers: a.providers, projects: a.projects, sessions: a.sessions, connectors: a.connectors, mcp: a.mcp, mcpStates: Object.fromEntries(a.mcpStates.map(m => [m.id, m])), permissions: a.permissions, questions: a.questions, access: a.access, pauses: Object.fromEntries(a.pauses.map(p => [p.sessionId, p])), running: Object.fromEntries(a.running.map(id => [id, s.running[id] ?? 'En cours'])), projectId: s.projectId || ([...a.projects].sort((x, y) => y.openedAt - x.openedAt)[0]?.id ?? '') }));
 }
 export async function boot() {
   try { listen(); await refresh(); set({ ready: true }); welcomeVersion(); void loadProcs(); void call('update.state').then(update => set({ update })).catch(() => {}); }
@@ -58,7 +58,7 @@ export async function removeSession(id: string) { await attempt(async () => { aw
 
 let sending = false;
 export async function send(text = get().draft, attachments = get().attachments) {
-  const s = get(); if (sending || (!text.trim() && !attachments.length) || (s.sessionId && s.running[s.sessionId] !== undefined)) return; sending = true;
+  const s = get(); if (s.sessionId && s.pauses[s.sessionId]) return resume(); if (sending || (!text.trim() && !attachments.length) || (s.sessionId && s.running[s.sessionId] !== undefined)) return; sending = true;
   try {
     let id = s.sessionId; const made = !id;
     if (!id) { const m = await call('session.create', s.projectId); id = m.id; wanted = id; set({ sessionId: id, items: [], plan: [], usage: zero, run: zero }); }
@@ -67,6 +67,15 @@ export async function send(text = get().draft, attachments = get().attachments) 
   } catch (e) { fail(e); if ((e as ApiError).code === 'no_key') set({ settingsTab: 'models' }); } finally { sending = false; }
 }
 export const stop = () => { const s = get(); const id = s.sessionId && s.running[s.sessionId] !== undefined ? s.sessionId : undefined; void attempt(() => call('agent.stop', id)); };
+export const pause = () => { const id = get().sessionId; if (id && get().running[id] !== undefined) void attempt(() => call('agent.pause', id)); };
+/** Reprend, avec la remarque écrite pendant la pause s'il y en a une. */
+let resuming = false;
+export async function resume() {
+  const s = get(), id = s.sessionId; if (!id || !s.pauses[id] || resuming) return; resuming = true; const { draft, attachments } = s;
+  await attempt(async () => { await call('agent.resume', id, draft, attachments); if (get().draft === draft) set({ draft: '', attachments: [] }); }); resuming = false;
+}
+export const togglePause = () => { const s = get(); if (s.sessionId && s.pauses[s.sessionId]) void resume(); else pause(); };
+export async function setAccess(mode: AccessMode, folders?: string[], confirmed?: boolean) { await attempt(async () => { const a = await call('access.set', mode, folders, confirmed); set({ access: a }); toast({ ask: 'L’agent demande votre accord avant chaque action sensible.', partial: 'L’agent est libre dans les dossiers choisis.', full: 'Accès total activé.' }[a.mode], a.mode === 'full' ? 'info' : 'ok'); }); }
 export const show = (tab: Tab, more: Partial<State> = {}) => set({ tab, panel: true, ...more });
 
 // Les fragments de texte arrivent très vite : on les regroupe pour garder un affichage fluide.
@@ -82,7 +91,9 @@ function listen() {
       case 'session': set({ sessions: [d, ...s.sessions.filter(x => x.id !== d.id)].sort((a, b) => b.updatedAt - a.updatedAt) }); break;
       case 'plan': if (here) set({ plan: d.plan, ...(d.plan.length && !s.plan.length && !s.panel ? { panel: true, tab: 'plan' as Tab } : {}) }); break;
       case 'usage': if (here) set({ usage: d.usage, run: d.run }); break;
-      case 'run': { const r = { ...s.running }; if (d.running) r[d.sessionId] = d.phase ?? 'En cours'; else delete r[d.sessionId]; set({ running: r }); break; }
+      case 'run': { const r = { ...s.running }; if (d.running) r[d.sessionId] = d.phase ?? 'En cours'; else delete r[d.sessionId]; const c = { ...s.clocks }; if (!d.running) delete c[d.sessionId]; else c[d.sessionId] ??= { t0: Date.now(), idle: 0 }; set({ running: r, clocks: c }); break; }
+      case 'pause': { const p = { ...s.pauses }, c = s.clocks[d.sessionId]; if (d.state === 'off') delete p[d.sessionId]; else p[d.sessionId] = d; let n = c; if (c && d.state !== 'off') n = { ...c, since: c.since ?? Date.now() }; else if (c?.since) n = { t0: c.t0, idle: c.idle + Date.now() - c.since }; set({ pauses: p, ...(n ? { clocks: { ...s.clocks, [d.sessionId]: n } } : {}) }); break; }
+      case 'access': set({ access: d }); break;
       case 'permission': set({ permissions: [...s.permissions.filter(p => p.id !== d.id), d] }); break;
       case 'permissionDone': set({ permissions: s.permissions.filter(p => p.id !== d.id) }); break;
       case 'question': set({ questions: [...s.questions.filter(p => p.id !== d.id), d] }); break;

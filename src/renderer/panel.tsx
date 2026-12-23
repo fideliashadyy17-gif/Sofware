@@ -1,3 +1,4 @@
+import { motion } from 'motion/react';
 import { css } from '@codemirror/lang-css'; import { html } from '@codemirror/lang-html'; import { javascript } from '@codemirror/lang-javascript'; import { json } from '@codemirror/lang-json'; import { markdown } from '@codemirror/lang-markdown'; import { python } from '@codemirror/lang-python';
 import CodeMirror from '@uiw/react-codemirror';
 import { FitAddon } from '@xterm/addon-fit';
@@ -16,7 +17,7 @@ export const TABS: { id: Tab; label: string; I: typeof File }[] = [{ id: 'plan',
 
 export function Panel() {
   const { tab, projectId } = useApp(), [seen, setSeen] = useState(false); useEffect(() => { if (tab === 'terminal') setSeen(true); }, [tab]);
-  return <aside className="panel" aria-label="Espace de travail"><nav role="tablist">{TABS.map(({ id, label, I }, i) => <button key={id} role="tab" type="button" aria-selected={tab === id} title={`${label} (Ctrl+${i + 1})`} onClick={() => set({ tab: id })}><I size={16} /><span>{label}</span></button>)}<Icon label="Masquer le panneau (Ctrl+J)" onClick={() => set({ panel: false })}><X size={16} /></Icon></nav>
+  return <aside className="panel" aria-label="Espace de travail"><nav role="tablist">{TABS.map(({ id, label, I }, i) => <button key={id} role="tab" type="button" aria-selected={tab === id} title={`${label} (Ctrl+${i + 1})`} onClick={() => set({ tab: id })}>{tab === id && <motion.i className="pill" layoutId="onglet" transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }} />}<I size={16} /><span>{label}</span></button>)}<Icon label="Masquer le panneau (Ctrl+J)" onClick={() => set({ panel: false })}><X size={16} /></Icon></nav>
     <div className="pane" role="tabpanel">{tab === 'plan' && <Plan />}{tab === 'files' && <Files key={projectId} />}{tab === 'preview' && <Preview key={projectId} />}{tab === 'docs' && <Documents key={projectId} />}{tab === 'history' && <Changes />}
       {(seen || tab === 'terminal') && <div className="keep" hidden={tab !== 'terminal'}><Terminals key={projectId} active={tab === 'terminal'} /></div>}</div></aside>;
 }

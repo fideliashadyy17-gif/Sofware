@@ -6,11 +6,30 @@ Agent IA autonome pour Windows 10 et 11 : il planifie, code, exécute, vérifie,
 
 1. Ouvrez l'onglet **Releases** du dépôt et téléchargez `Agent-Studio-Installation-x.y.z.exe`. Avant la première publication, le fichier se trouve dans **Actions** › dernière exécution réussie › **Agent-Studio-Installation**. Ensuite, l'application propose elle-même **Redémarrer pour mettre à jour**.
 2. Lancez-le. L'installateur n'est pas signé : si Windows affiche « Windows a protégé votre ordinateur », choisissez **Informations complémentaires**, puis **Exécuter quand même**.
-3. Collez votre clé [Arena](https://platform.arena.ai/dashboard/keys) ou [OpenRouter](https://openrouter.ai/keys), puis cliquez sur **Tester la connexion**.
+3. Indiquez votre nom, puis collez votre clé API ([Arena](https://platform.arena.ai/dashboard/keys), [OpenRouter](https://openrouter.ai/keys) ou un autre service). **Tester** vérifie la connexion, **Ajouter** l'enregistre.
+
+Chaque compte Windows part de zéro : l'installateur ne contient ni nom, ni clé, ni discussion.
 
 Vos discussions, documents et réglages sont dans `%APPDATA%\Agent Studio\donnees`. Les mises à jour et la désinstallation n'y touchent pas. Vos projets sont dans `Documents\Agent Studio`.
 
+## Contrôler l'agent
+
+- **Ajouter une API** : une seule case. Le service est reconnu d'après la forme de la clé ; sinon l'application vous demande lequel, sans rien envoyer.
+- **Pause, Continuer, Arrêter** (`Ctrl Maj P`, `Ctrl .`) : en pause, l'action déjà lancée se termine, rien d'autre ne démarre, et vous pouvez ajouter une remarque.
+- **Niveau d'accès**, en haut de la fenêtre :
+
+| Niveau | Ce que fait l'agent |
+| --- | --- |
+| Demander (par défaut) | Il demande avant chaque action sensible. |
+| Partiel | Il lit, écrit et lance des commandes simples dans les dossiers choisis. Ailleurs, il demande. |
+| Total | Il agit sans demander, sauf pour ce qui est sans retour. |
+
+Effacer définitivement, formater, publier et modifier une base sont confirmés à tous les niveaux.
+
 ## Publier une version
+
+**Règle : ne jamais fusionner vers `main` sans le « oui » du propriétaire.** Voir `AGENTS.md`.
+
 
 Validez vos changements sur `main`. GitHub Actions fait le reste :
 
@@ -41,5 +60,7 @@ npm run dist       # installateur, sous Windows
 ## Sécurité
 
 - Les clés sont chiffrées par Windows (safeStorage). Elles ne sont ni affichées, ni journalisées, ni exportées.
-- Supprimer, installer, modifier le système, publier ou modifier une base est toujours redemandé.
+- Les actions sans retour sont reconnues en lisant la commande et les scripts qu'elle lance. Ce contrôle n'est pas infaillible : une commande inhabituelle peut lui échapper.
+- Une commande lancée en accès partiel démarre dans le dossier choisi, mais elle garde vos droits Windows : ce n'est pas un bac à sable.
+- Ce que l'agent lit dans un fichier, une page ou un connecteur est balisé comme une donnée. Il a pour consigne de ne jamais y obéir.
 - Une commande autorisée s'exécute avec vos droits Windows : lisez-la avant d'accepter. L'annulation couvre les fichiers modifiés par l'agent, pas les effets d'une commande.
