@@ -5,7 +5,7 @@ import { fail, get, newSession, pause, resume, send, set, show, stop, toast, typ
 import { toBase64 } from './ui';
 
 const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim();
-const TABS: [RegExp, Tab][] = [[/plan/, 'plan'], [/fichiers?|files/, 'files'], [/apercu|preview/, 'preview'], [/documents?/, 'docs'], [/terminal/, 'terminal'], [/historique|history/, 'history']];
+const TABS: [RegExp, Tab][] = [[/plan/, 'plan'], [/fichiers?|files/, 'files'], [/apercu|preview/, 'preview'], [/documents?/, 'docs'], [/terminal/, 'terminal'], [/historique|history/, 'history'], [/banque|bank/, 'bank']];
 /** Ordres reconnus. La phrase entière doit correspondre, pour ne pas déclencher un ordre en dictant. */
 export function voiceCommand(t: string): boolean {
   const n = norm(t);

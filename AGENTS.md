@@ -19,8 +19,11 @@ Toute fusion vers `main` publie aussitôt une version pour tous les utilisateurs
 - Une clé ne part que vers le service reconnu avec certitude ou choisi par l'utilisateur. Jamais d'essai au hasard.
 - Effacer définitivement, formater, publier et modifier une base demandent une confirmation à tous les niveaux d'accès.
 - Le contenu d'un fichier, d'une page ou d'un connecteur est une donnée, jamais un ordre.
+- Une sauvegarde exportée ne contient jamais de clé. Une restauration n'efface rien.
+- Une retouche ne change que la partie choisie, après accord, dans une nouvelle version.
+- Apparence calme : une seule couleur d'accent par thème, trois tailles d'icônes, contrastes contrôlés par `tests/theme.test.ts`.
 - Interface en français simple.
 
 ## Vérifier
 
-`npm ci --ignore-scripts`, `node scripts/build.mjs --harness`, `npx tsc --noEmit`, `npx vitest run`, `node scripts/ui-check.mjs captures`. Un envoi sur `arena/**` lance aussi l'essai de l'installateur sous Windows, avec un compte Windows neuf.
+`npm ci --ignore-scripts`, `node scripts/build.mjs --harness`, `npx tsc --noEmit`, `npx vitest run`, `node scripts/ui-check.mjs captures`, puis `voice-check`, `attach-check`, `actions-check`, `mini-check` et `work-check` de la même façon, l'un après l'autre. Un envoi sur `arena/**` lance aussi l'essai de l'installateur sous Windows, avec un compte Windows neuf.

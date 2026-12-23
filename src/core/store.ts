@@ -114,6 +114,8 @@ export class Store {
     }
     return (this.idx ??= idx);
   }
+  /** Relit le disque après une restauration. */
+  async reload() { for (const t of this.timers.values()) clearTimeout(t); this.timers.clear(); this.sessions.clear(); this.idx = undefined; await fs.rm(this.p('sessions.json'), { force: true }); const l = await this.loadIndex(); await writeAtomic(this.p('sessions.json'), JSON.stringify([...l.values()])); }
   async listSessions() { return [...(await this.loadIndex()).values()].sort((a, b) => b.updatedAt - a.updatedAt); }
   async removeSession(id: string) {
     const s = await this.session(id);

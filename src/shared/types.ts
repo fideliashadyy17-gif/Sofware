@@ -47,6 +47,10 @@ export interface Settings {
   /** `chosen` : l'utilisateur a choisi lui-même son moteur. `mic` : micro préféré. */
   voice: { engine: 'windows' | 'api' | 'local'; lang: 'fr-FR' | 'en-US'; providerId?: string; model: string; localModel?: 'base' | 'small'; mic?: string; chosen?: boolean };
   onboarded: boolean;
+  /** Mini-fenêtre. Absent : valeurs de shortcut.ts. */
+  mini?: { on: boolean; shortcut: string };
+  /** Notifications de Windows. Absent : activées. */
+  notify?: { done: boolean; ask: boolean };
 }
 
 export interface Project {
@@ -194,6 +198,18 @@ export interface DocIssue { level: 'error' | 'warn' | 'info'; where?: string; te
 export interface DocReport { ok: boolean; checked: number; passed: number; pages: number; answerPages?: number; issues: DocIssue[] }
 export interface DocVersion { n: number; ts: number; note: string; files: string[]; report: DocReport }
 export interface DocMeta { id: string; projectId: string; sessionId?: string; title: string; kind: DocKind; lang: 'fr' | 'en'; createdAt: number; updatedAt: number; versions: DocVersion[]; dirty: boolean }
+/** Question enregistrée. Les blocs qui précèdent la question sont ses données : figure, tableau, texte. */
+export interface BankItem { id: string; subject: string; level: string; chapter: string; criterion?: Criterion; lang: 'fr' | 'en'; blocks: Block[]; marks: number; source?: string; createdAt: number; updatedAt: number }
+/** Questions d'un document, prêtes à être ajoutées. */
+export interface BankOffer { subject: string; level: string; questions: { target: DocTarget; text: string; marks: number; criterion?: Criterion; context: string[]; known: boolean }[] }
+/** Contenu d'une sauvegarde, montré avant toute restauration. */
+export interface BackupInfo { token: string; file: string; date?: number; sessions: number; documents: number; questions: number; newer: { sessions: number; documents: number; questions: number }; projects: string[]; settings: boolean }
+export interface RestoreResult { sessions: number; documents: number; questions: number; settings: boolean; files: number; copy: string }
+/** Un élément précis d'un document : un bloc, ou une partie d'une question. */
+export interface DocTarget { section: string; block: number; part?: number }
+export type TouchMode = 'easier' | 'harder' | 'redo' | 'remark';
+/** Une proposition de remplacement. Le document ne change qu'après l'accord de l'utilisateur. */
+export interface Proposal { id: string; docId: string; label: string; before: string; after: string; notes: string[]; checked: number; passed: number; cost?: number }
 export interface DocDiff { sectionId: string; title: string; status: 'same' | 'added' | 'removed' | 'changed'; parts: { text: string; op: 'same' | 'add' | 'del' }[] }
 
 /** Ce qui est disponible pour transcrire la voix. */
@@ -209,6 +225,10 @@ export interface SpeechState {
 }
 export interface CaptureSource { id: string; name: string; kind: 'screen' | 'window'; thumb: string }
 
+/** Où aller dans la fenêtre principale. */
+export interface Goto { session?: string; tab?: string; docId?: string; settings?: string }
+export interface MiniState { on: boolean; shortcut: string; /** Le raccourci répond réellement. */ ok: boolean }
+
 /** Événements poussés vers l'interface. */
 export interface Events {
   item: { sessionId: string; item: Item };
@@ -216,7 +236,8 @@ export interface Events {
   session: SessionMeta;
   plan: { sessionId: string; plan: PlanTask[] };
   usage: { sessionId: string; usage: Usage; run: Usage };
-  run: { sessionId: string; running: boolean; phase?: string };
+  /** `end` : comment la tâche s'est terminée. « stopped » : arrêtée par l'utilisateur. */
+  run: { sessionId: string; running: boolean; phase?: string; end?: 'ok' | 'error' | 'stopped' };
   pause: PauseState;
   access: Access;
   permission: PermissionRequest;
@@ -234,5 +255,7 @@ export interface Events {
   mcp: McpState;
   speech: { type: 'download' | 'installed' | 'stopped'; id: 'base' | 'small'; done?: number };
   update: UpdateState;
-  command: { name: string };
+  /** Demande adressée à la fenêtre principale (« open ») ou à la mini-fenêtre qui réapparaît (« shown »). */
+  command: { name: 'shown' } | ({ name: 'open' } & Goto);
+  bank: { count: number };
 }

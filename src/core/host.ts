@@ -17,7 +17,7 @@ export interface Host {
   showInFolder(p: string): void;
   trash(p: string): Promise<void>;
   pickFolder(): Promise<string | null>;
-  pickFiles(): Promise<string[]>;
+  pickFiles(filter?: { name: string; extensions: string[] }): Promise<string[]>;
   saveAs(name: string): Promise<string | null>;
   /** Moteurs de transcription embarqués, du plus rapide au plus compatible. */
   whisper?: string[];
@@ -27,6 +27,12 @@ export interface Host {
   /** Écrans et fenêtres ouvertes. Appelé seulement après un clic de l'utilisateur, jamais par l'agent. */
   captureSources(): Promise<CaptureSource[]>;
   capture(id: string): Promise<Buffer>;
+  /** Notification de Windows. Renvoie de quoi la retirer. */
+  notify?(n: { title: string; body: string }, open: () => void): () => void;
+  /** L'utilisateur regarde déjà l'application. */
+  watching?(): boolean;
+  /** Ramène la fenêtre principale devant. */
+  focusMain?(): void;
   documentsDir: string;
   version: string;
 }

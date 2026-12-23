@@ -6,6 +6,12 @@ const plan = (l: string[], done: number) => ({ name: 'update_plan', args: { task
 /** Modèle simulé : déroule un scénario selon la demande. Il n'a aucune intelligence. */
 export const demoBrain: Brain = ({ messages, tools, system }) => {
   if (!tools.length) return { text: 'ok' };
+  if (tools.includes('replace_selection')) {
+    const t = lastText(messages), hard = /PLUS DIFFICILES/.test(t);
+    if (/^Passage à remplacer/m.test(t)) return { tools: [{ name: 'replace_selection', args: { passage: hard ? 'On empile des cubes identiques pour former des pyramides régulières.' : 'On pose des carrés pour faire un petit escalier.' } }] };
+    const raw = /Éléments à remplacer[^\n]*:\n<donnees>\n([\s\S]*?)\n<\/donnees>/.exec(t)![1], n = /NOUVELLE VERSION/.test(t) ? 4 : 5, l = JSON.parse(raw).map((e: any) => (e.type && e.type !== 'question' ? e : { ...e, parts: undefined, text: hard ? `Résolvez $x^2 = ${n * n}x$ en justifiant chaque étape.` : `Calculez l’aire d’un carré de côté ${n} cm.`, lines: 3, answer: hard ? `$x = 0$ ou $x = ${n * n}$.` : `L’aire vaut $${n}^2 = ${n * n}$ cm².`, checks: [{ expr: `${n}^2`, expected: String(n * n) }] }));
+    return { tools: [{ name: 'replace_selection', args: { elements: l } }] };
+  }
   if (system.includes('VÉRIFICATEUR')) { const k = messages.filter(m => m.role === 'tool').length; return k ? { tools: [{ name: 'verdict', args: { approved: true, summary: 'La demande est respectée : contenu présent, aucune erreur dans la console, page lisible sur téléphone.', problems: [] } }] } : { text: 'Je contrôle le résultat.', tools: [{ name: 'list_files', args: { path: '.' } }] }; }
   let u = messages.length - 1; while (u > 0 && !(messages[u].role === 'user' && !/^\[(auto|Message automatique)/i.test(lastText([messages[u]])))) u--;
   let q = ''; for (const m of messages) if (m.role === 'user') q += lastText([m]) + '\n'; const real = messages.map((m, i) => [m, i] as const).filter(([m]) => m.role === 'user' && !/Image renvoyée|automatique|vérifier le résultat|Le plan contient/.test(lastText([m]))).at(-1)!, t = lastText([real[0]]), n = messages.slice(real[1]).filter(m => m.role === 'assistant').length;

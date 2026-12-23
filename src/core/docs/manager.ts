@@ -1,7 +1,7 @@
 import { diffWordsWithSpace } from 'diff';
 import { existsSync, readFileSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { Block, DocDiff, DocIssue, DocMeta, DocReport, DocSpec, DocVersion, Section, Settings } from '../../shared/types';
+import type { Block, DocDiff, DocIssue, DocMeta, DocReport, DocSpec, DocTarget, DocVersion, Section, Settings } from '../../shared/types';
 import type { Host } from '../host';
 import { inside, readJson, realish, StudioError, uid, writeAtomic } from '../util';
 import { imageSize, renderDocx } from './docx';
@@ -70,6 +70,9 @@ export class Documents {
     const real = await realish(root), im = this.images(real);
     return renderHtml(await this.spec(id, o.version), { answers: o.answers, screen: true, image: p => dataUrl(im.buf(p)) });
   }
+
+  /** Aperçu de quelques éléments seulement, corrigé compris. */
+  async bits(spec: DocSpec, root: string, only: DocTarget[]) { const im = this.images(await realish(root)); return renderHtml(spec, { answers: true, only, image: p => dataUrl(im.buf(p)) }); }
 
   /** Vérifie, met en page en deux passes (pour le sommaire), exporte et crée une version. */
   async finalize(id: string, root: string, folder: string, note: string, formats: ('pdf' | 'docx')[] = ['pdf', 'docx']): Promise<{ meta: DocMeta; version: DocVersion }> {

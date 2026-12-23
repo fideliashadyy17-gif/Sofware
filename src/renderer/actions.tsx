@@ -52,7 +52,7 @@ function Site() {
 }
 function Audio() {
   const file = async () => { const f = await pick(AUDIO); if (f) { close(); await importAudio(f); } };
-  return <Modal title="Résumer un audio" onClose={close}><div className="acts pair"><button type="button" autoFocus data-focus onClick={() => void file()}><FileUp size={20} strokeWidth={1.7} /><b>Choisir un fichier</b><small>MP3, M4A, WAV, OGG</small></button><button type="button" onClick={() => set({ action: null, audio: { state: 'record', name: '' } })}><Mic size={20} strokeWidth={1.7} /><b>Enregistrer maintenant</b><small>Cours, réunion, idée</small></button></div><p className="sub">L’audio devient d’abord du texte. Seul ce texte est envoyé au modèle qui le résume.</p></Modal>;
+  return <Modal title="Résumer un audio" onClose={close}><div className="acts pair"><button type="button" autoFocus data-focus onClick={() => void file()}><FileUp size={18} /><b>Choisir un fichier</b><small>MP3, M4A, WAV, OGG</small></button><button type="button" onClick={() => set({ action: null, audio: { state: 'record', name: '' } })}><Mic size={18} /><b>Enregistrer maintenant</b><small>Cours, réunion, idée</small></button></div><p className="sub">L’audio devient d’abord du texte. Seul ce texte est envoyé au modèle qui le résume.</p></Modal>;
 }
 function Fix({ name, atts }: { name: string; atts?: Attachment[] }) {
   const [mode, setM] = useState<'text' | 'copy'>('text'), [total, setT] = useState(20), [notes, setN] = useState(''), [key, setK] = useState<Attachment[]>([]), [busy, setB] = useState(false), scanned = atts?.[0]?.kind === 'image', cut = !!atts?.some(a => a.kind === 'text' && isCut(a.data));
