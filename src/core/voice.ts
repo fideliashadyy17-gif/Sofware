@@ -16,7 +16,8 @@ $e=New-Object System.Speech.Recognition.SpeechRecognitionEngine($r)
 $e.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
 $e.SetInputToWaveFile('${wav.replace(/'/g, "''")}')
 $n=0
-while($n -lt 3){$x=$e.Recognize([TimeSpan]::FromSeconds(20));if($x -and $x.Text){$n=0;Say 'final' $x.Text}else{$n++;if($e.AudioState -eq 'Stopped'){break}}}
+$first=$true
+while($n -lt 3){try{$x=$e.Recognize([TimeSpan]::FromSeconds(20))}catch{if($first){throw};break};$first=$false;if($x -and $x.Text){$n=0;Say 'final' $x.Text}else{$n++;if($e.AudioState -eq 'Stopped'){break}}}
 }catch{Say 'error' $_.Exception.Message;exit 1}`;
 const run = (script: string, signal?: AbortSignal) => new Promise<string>((res, rej) => {
   const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], signal });
