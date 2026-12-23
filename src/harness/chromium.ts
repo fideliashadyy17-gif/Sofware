@@ -8,13 +8,15 @@ import { OVERFLOW_JS } from '../main/overflow';
 /** Faux écran, pour les essais. */
 const SCREEN = (t: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800"><rect width="1280" height="800" fill="#dfe6e2"/><rect x="120" y="90" width="760" height="520" rx="10" fill="#fff"/><rect x="120" y="90" width="760" height="44" rx="10" fill="#48605a"/><text x="150" y="119" font-family="sans-serif" font-size="20" fill="#fff">${t}</text><text x="160" y="220" font-family="sans-serif" font-size="34" fill="#24302c">Notes de la classe de 3e</text><rect x="160" y="260" width="600" height="14" fill="#cfd8d4"/><rect x="160" y="296" width="520" height="14" fill="#cfd8d4"/></svg>`;
 let b: Promise<any> | undefined;
-export const browser = () => (b ??= (async () => {
-  if (process.platform === 'win32') return (await import('puppeteer-core')).default.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true, args: ['--no-sandbox'] });
+/** Une machine d'essai chargée peut mettre plus de 30 s à démarrer Chrome ; un démarrage manqué n'est pas gardé en mémoire. */
+export const browser = () => (b ??= launch().catch(() => launch()).catch(e => { b = undefined; throw e; }));
+const launch = async () => {
+  if (process.platform === 'win32') return (await import('puppeteer-core')).default.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true, timeout: 90_000, args: ['--no-sandbox'] });
   process.env.AWS_LAMBDA_JS_RUNTIME ??= 'nodejs22.x';
   const c = (await import('@sparticuz/chromium')).default, p = (await import('puppeteer-core')).default;
-  return p.launch({ args: [...c.args, '--no-sandbox'], executablePath: await c.executablePath(), headless: 'shell' as any });
-})());
-export const closeBrowser = async () => { if (b) await (await b).close(); b = undefined; };
+  return p.launch({ args: [...c.args, '--no-sandbox'], executablePath: await c.executablePath(), headless: 'shell' as any, timeout: 90_000 });
+};
+export const closeBrowser = async () => { const x = b; b = undefined; await (await x?.catch(() => undefined))?.close(); };
 
 export function chromiumHost(documentsDir: string, over: Partial<Host> = {}): Host & { opened: string[]; trashed: string[]; notes: { title: string; body: string; open: () => void; closed: boolean }[]; away: boolean } {
   let saved = ''; const key = randomBytes(32), opened: string[] = [], trashed: string[] = [], notes: { title: string; body: string; open: () => void; closed: boolean }[] = [];
