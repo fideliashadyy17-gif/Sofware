@@ -16,9 +16,10 @@ export const browser = () => (b ??= (async () => {
 })());
 export const closeBrowser = async () => { if (b) await (await b).close(); b = undefined; };
 
-export function chromiumHost(documentsDir: string, over: Partial<Host> = {}): Host & { opened: string[]; trashed: string[] } {
-  const key = randomBytes(32), opened: string[] = [], trashed: string[] = [];
+export function chromiumHost(documentsDir: string, over: Partial<Host> = {}): Host & { opened: string[]; trashed: string[]; notes: { title: string; body: string; open: () => void; closed: boolean }[]; away: boolean } {
+  let saved = ''; const key = randomBytes(32), opened: string[] = [], trashed: string[] = [], notes: { title: string; body: string; open: () => void; closed: boolean }[] = [];
   return {
+    notes, away: false, notify(n, open) { const x = { ...n, open, closed: false }; notes.push(x); return () => { x.closed = true; }; }, watching() { return !this.away; }, focusMain() { opened.push('fenêtre principale'); },
     opened, trashed, fetch: (...a) => fetch(...a), canEncrypt: () => true, documentsDir, version: '1.0.0',
     encrypt(s) { const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv); return Buffer.concat([iv, c.update(s, 'utf8'), c.final(), c.getAuthTag()]); },
     decrypt(x) { const d = createDecipheriv('aes-256-gcm', key, x.subarray(0, 12)); d.setAuthTag(x.subarray(-16)); return Buffer.concat([d.update(x.subarray(12, -16)), d.final()]).toString('utf8'); },
@@ -42,7 +43,7 @@ export function chromiumHost(documentsDir: string, over: Partial<Host> = {}): Ho
     },
     async openPath(p) { opened.push(p); }, async openExternal(u) { opened.push(u); }, showInFolder(p) { opened.push(p); },
     async trash(p) { trashed.push(p); await fs.rm(p, { recursive: true }); },
-    pickFolder: async () => path.join(documentsDir, 'Choisi'), pickFiles: async () => [], saveAs: async n => path.join(documentsDir, n),
+    pickFolder: async () => path.join(documentsDir, 'Choisi'), pickFiles: async f => (f && saved ? [saved] : []), saveAs: async n => (saved = path.join(documentsDir, n)),
     whisper: process.env.WHISPER_EXE ? [process.env.WHISPER_EXE] : [], mediaStatus: () => 'granted', openMediaSettings: async k => { opened.push('ms-settings:' + k); },
     captureSources: async () => ['Écran entier', 'Bloc-notes', 'Navigateur'].map((name, i) => ({ id: `${i ? 'window' : 'screen'}:${i}`, name, kind: i ? 'window' as const : 'screen' as const, thumb: 'data:image/svg+xml,' + encodeURIComponent(SCREEN(name)) })),
     async capture(id) { return this.svgToPng(SCREEN(id), 1280, 800); },

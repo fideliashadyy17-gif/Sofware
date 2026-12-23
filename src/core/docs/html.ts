@@ -1,10 +1,10 @@
-import type { Block, DocSpec, QuestionPart, Section } from '../../shared/types';
+import type { Block, DocSpec, DocTarget, QuestionPart, Section } from '../../shared/types';
 import { FONT_CSS, KATEX_CSS } from './assets.generated';
 import { drawDiagram, figureWidth } from './diagrams';
 import { accentOf, criterionName, L, marksByCriterion, questionMarks, totalMarks, wantsCover, wantsToc } from './labels';
 import { esc, math, mdToHtml } from './md';
 
-export interface RenderOpts { answers: boolean; pages?: Record<string, number>; image: (p: string) => string | undefined; onIssue?: (where: string, msg: string) => void; screen?: boolean }
+export interface RenderOpts { answers: boolean; pages?: Record<string, number>; image: (p: string) => string | undefined; onIssue?: (where: string, msg: string) => void; screen?: boolean; /** N'affiche que ces éléments, avec leur vrai numéro. */ only?: DocTarget[] }
 const cssStr = (s: string) => s.replace(/[\\"\n<>]/g, ' ');
 
 const css = (a: string, foot: string, kind: string) => `
@@ -45,7 +45,7 @@ const screenCss = `
 html{background:#d9dee3}body{padding:24px 0;display:flex;flex-direction:column;align-items:center;gap:22px}
 .sheet{background:#fff;width:210mm;padding:20mm 18mm;box-shadow:0 1px 2px #0002,0 12px 32px #0f1c2a1f;border-radius:2px}.couv{width:210mm;box-shadow:0 12px 32px #0f1c2a1f}
 [data-sel]{cursor:pointer;outline:2px solid transparent;outline-offset:7px;border-radius:3px;transition:outline-color .15s,background .15s}[data-sel]:hover{outline-color:color-mix(in srgb,var(--a) 38%,transparent)}[data-sel].on{outline-color:var(--a);background:color-mix(in srgb,var(--a) 6%,transparent)}
-[data-sel]:focus-visible{outline-color:var(--a)}`;
+[data-sel]:focus-visible{outline-color:var(--a)}.pick{background:color-mix(in srgb,var(--a) 9%,transparent);box-shadow:0 0 0 7px color-mix(in srgb,var(--a) 9%,transparent);border-radius:2px}[data-k]{display:flow-root}`;
 
 export function renderHtml(spec: DocSpec, o: RenderOpts): string {
   const t = L[spec.lang], a = accentOf(spec); let where = '', fig = 0, tab = 0, qn = 0;
@@ -54,7 +54,7 @@ export function renderHtml(spec: DocSpec, o: RenderOpts): string {
   const lines = (n?: number) => (n && !o.answers ? `<div class="lines">${'<i></i>'.repeat(Math.min(40, Math.max(0, Math.round(n))))}</div>` : '');
   const ans = (x: { answer?: string; marking?: string }) => (o.answers && (x.answer || x.marking) ? `<div class="ans">${x.answer ? md(x.answer).replace(/^(<p>)?/, (m) => `${m}<b class="h">${t.answer}</b>`) : ''}${x.marking ? `<div class="bar"><b class="h">${t.marking}</b>${inl(x.marking)}</div>` : ''}</div>` : '');
   const cap = (n: string, c?: string) => `<figcaption>${n}${c ? ` — ${inl(c)}` : ''}</figcaption>`;
-  const part = (p: QuestionPart, i: number) => `<div class="part"><b>${esc((p.label ?? 'abcdefghijklmnopqrstuvwxyz'[i % 26]).replace(/[).]\s*$/, ''))})</b><div>${md(p.text)}</div><span class="m">${p.marks ? t.marks(p.marks) : ''}</span><div class="w">${lines(p.lines)}${ans(p)}</div></div>`;
+  const part = (p: QuestionPart, i: number) => `<div class="part"${o.screen ? ` data-p="${i}"` : ''}><b>${esc((p.label ?? 'abcdefghijklmnopqrstuvwxyz'[i % 26]).replace(/[).]\s*$/, ''))})</b><div>${md(p.text)}</div><span class="m">${p.marks ? t.marks(p.marks) : ''}</span><div class="w">${lines(p.lines)}${ans(p)}</div></div>`;
   const block = (b: Block, s: Section): string => {
     switch (b.type) {
       case 'text': return md(b.text);
@@ -63,7 +63,7 @@ export function renderHtml(spec: DocSpec, o: RenderOpts): string {
       case 'diagram': try { const d = drawDiagram(b.diagram, a); const w = figureWidth(d, b.width); return `<figure><div style="width:${w}%;margin:auto">${d.svg}</div>${b.caption ? cap(`${t.fig} ${++fig}`, b.caption) : ''}</figure>`; } catch (e: any) { issue(e.message); return `<p class="math-err">${esc(e.message)}</p>`; }
       case 'image': { const src = o.image(b.path); if (!src) { issue(`Image introuvable : ${b.path}`); return `<p class="math-err">${esc(b.path)}</p>`; } return `<figure><img src="${src}" style="width:${Math.min(100, Math.max(10, b.width ?? 70))}%" alt="${esc(b.caption ?? '')}">${b.caption ? cap(`${t.fig} ${++fig}`, b.caption) : ''}</figure>`; }
       case 'callout': return `<div class="call" style="--c:${({ definition: a, exemple: '#2f7d5b', astuce: '#8a5a9e', attention: '#b3432e', info: '#3b6f8f' })[b.style] ?? a}"><b>${esc(b.title || t.callout[b.style] || '')}</b>${md(b.text)}</div>`;
-      case 'question': { const c = b.criterion ?? s.criterion, m = questionMarks(b); return `<div class="q"><div class="qh"><b>${t.exercise} ${++qn}</b>${c ? `<span class="c">${t.criterion} ${c}</span>` : ''}<span class="m">${m ? t.marks(m) : ''}</span></div>${md(b.text)}${lines(b.lines)}${ans(b)}${(b.parts ?? []).map(part).join('')}</div>`; }
+      case 'question': { const some = o.only?.filter(x => x.section === s.id && x.block === s.blocks.indexOf(b) && x.part !== undefined).map(x => x.part!), c = b.criterion ?? s.criterion, m = questionMarks(b); return `<div class="q"><div class="qh"><b>${t.exercise} ${++qn}</b>${c ? `<span class="c">${t.criterion} ${c}</span>` : ''}<span class="m">${m ? t.marks(m) : ''}</span></div>${md(b.text)}${lines(b.lines)}${ans(b)}${(b.parts ?? []).map((p, i) => (some?.length && !some.includes(i) ? '' : part(p, i))).join('')}</div>`; }
       case 'pagebreak': return '<div style="break-after:page"></div>';
       default: issue(`Bloc inconnu : ${(b as any).type}`); return '';
     }
@@ -76,6 +76,8 @@ export function renderHtml(spec: DocSpec, o: RenderOpts): string {
   const head = `${!wantsCover(spec) ? `<header style="margin-bottom:8mm;display:flex;justify-content:space-between;gap:8mm;align-items:flex-start"><div><div style="font:650 9.5pt Hanken;color:${a}">${kind}${[spec.subject, spec.level].filter(Boolean).map(x => ` · ${esc(x!)}`).join('')}${o.answers ? ` · ${t.answerOf}` : ''}</div><h1 style="font-size:24pt;margin:1mm 0 1mm;letter-spacing:-.02em">${esc(spec.title)}</h1>${spec.subtitle ? `<p style="color:#445160;margin:0">${esc(spec.subtitle)}</p>` : ''}</div>${spec.logo ? `<img src="${esc(spec.logo)}" alt="" style="max-height:16mm;max-width:40mm">` : ''}</header>` : ''}`
     + (crit.size ? `<div class="crit"><h3 style="margin-top:0">${t.assessed}</h3><table><thead><tr><th>${t.criterion}</th><th></th><th>${t.points}</th><th>${t.level8}</th></tr></thead><tbody>${[...crit].map(([c, n]) => `<tr><td><b>${c}</b></td><td>${esc(criterionName(spec, c))}</td><td>${n}</td><td style="text-align:right">/ 8</td></tr>`).join('')}</tbody></table></div>` : '')
     + (spec.instructions?.length ? `<div class="instr"><h3>${t.instr}</h3><ul>${spec.instructions.map(i => `<li>${inl(i)}</li>`).join('')}</ul></div>` : '');
-  const body = spec.sections.map(s => { where = s.title; const h = (s.level ?? 1) === 1 ? 'h2' : 'h3'; return `<section class="s l${s.level ?? 1}" id="${esc(s.id)}"${o.screen ? ` data-sel="${esc(s.id)}" tabindex="0"` : ''}><${h}>${esc(s.title)}</${h}>${s.blocks.map(b => block(b, s)).join('\n')}</section>`; }).join('\n');
+  const kept = (s: Section, k: number) => !o.only || o.only.some(x => x.section === s.id && x.block === k), wrap = (h: string, s: Section, k: number) => (!kept(s, k) ? '' : o.screen ? `<div data-k="${k}" data-t="${s.blocks[k].type}">${h}</div>` : h);
+  if (o.only) return `<!doctype html><html lang="${spec.lang}"><head><meta charset="utf-8"><style>${FONT_CSS}${KATEX_CSS}${css(a, '', '')}html{background:#fff}body{padding:16px 20px 2px}</style></head><body class="doc-${spec.kind}">${spec.sections.map(s => s.blocks.map((b, k) => wrap(block(b, s), s, k)).join('')).join('')}</body></html>`;
+  const body = spec.sections.map(s => { where = s.title; const h = (s.level ?? 1) === 1 ? 'h2' : 'h3'; return `<section class="s l${s.level ?? 1}" id="${esc(s.id)}"${o.screen ? ` data-sel="${esc(s.id)}" tabindex="0"` : ''}><${h}>${esc(s.title)}</${h}>${s.blocks.map((b, k) => wrap(block(b, s), s, k)).join('\n')}</section>`; }).join('\n');
   return `<!doctype html><html lang="${spec.lang}"><head><meta charset="utf-8"><title>${esc(spec.title)}${o.answers ? ` — ${t.answerOf}` : ''}</title><style>${FONT_CSS}${KATEX_CSS}${css(a, [spec.title, o.answers ? t.answerOf : ''].filter(Boolean).join(' — '), [spec.school, spec.subject].filter(Boolean).join(' · '))}${o.screen ? screenCss : ''}</style></head><body class="doc-${spec.kind}">${cover}${toc}<main class="sheet">${head}${body}</main></body></html>`;
 }

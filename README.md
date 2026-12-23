@@ -18,6 +18,13 @@ Vos discussions, documents et réglages sont dans `%APPDATA%\Agent Studio\donnee
 - **Dictée** (`Ctrl Maj D`) : au premier clic sur le micro, choisissez comment transcrire. « Précise » se télécharge une fois (190 Mo), puis fonctionne hors ligne. Pour essayer votre micro : **Réglages › Voix**.
 - **Joindre** (trombone) : image, PDF, Word, Excel, dossier, capture d'écran, photo ou audio. Cliquez sur une pièce pour la voir avant l'envoi.
 
+## Mini-fenêtre, documents et sauvegarde
+
+- **Mini-fenêtre** (`Ctrl Alt Espace`, modifiable dans **Réglages › Mini-fenêtre et alertes**) : elle s'ouvre par-dessus les autres logiciels. Agent Studio doit être ouvert, même réduit.
+- **Retoucher un document** : surlignez un passage dans **Documents › Relire**, puis choisissez « Plus facile », « Plus difficile », « Refaire » ou écrivez une remarque. Rien ne change avant « Garder ». **Annuler** remet l'ancien texte.
+- **Banque de questions** : dans un document, **Ouvrir › Ajouter à la banque**. Dans l'onglet **Banque** (`Ctrl 7`), cherchez, cochez, puis composez un examen avec son corrigé.
+- **Sauvegarde** : **Réglages › Données et mises à jour**. Le fichier contient discussions, documents et banque, sans les clés API. Restaurer ajoute ce qui manque et n'efface rien.
+
 ## Contrôler l'agent
 
 - **Ajouter une API** : une seule case. Le service est reconnu d'après la forme de la clé ; sinon l'application vous demande lequel, sans rien envoyer.
@@ -52,6 +59,8 @@ npm install
 npm run dev        # application Electron
 npm test           # noyau, documents, connecteurs
 npm run ui-check -- captures   # parcours complet de l'interface
+node scripts/work-check.mjs captures   # retouche, banque, sauvegarde
+node scripts/mini-check.mjs captures   # mini-fenêtre et notifications
 npm run dist       # installateur, sous Windows
 ```
 

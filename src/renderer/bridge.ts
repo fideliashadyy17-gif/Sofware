@@ -1,9 +1,18 @@
 import type { Api } from '../core/studio';
-import type { Events, PublicError, UpdateState } from '../shared/types';
+import type { Events, Goto, MiniState, PublicError, Settings, UpdateState } from '../shared/types';
+
+/** Cette page est la mini-fenêtre. */
+export const MINI = location.search === '?mini';
 
 /** Actions propres à la fenêtre, fournies par le processus principal d'Electron. */
 export interface WindowApi {
   'window.theme': (c: { bg: string; ink: string; dark: boolean; title: string }) => Promise<void>;
+  'mini.state': () => Promise<MiniState>;
+  'mini.set': (x: { on: boolean; shortcut: string }) => Promise<{ mini: MiniState; settings: Settings }>;
+  'mini.show': () => Promise<void>;
+  'mini.hide': () => Promise<void>;
+  'mini.size': (h: number) => Promise<void>;
+  'window.main': (g?: Goto) => Promise<void>;
   'update.state': () => Promise<UpdateState>;
   'update.check': () => Promise<UpdateState>;
   'update.install': () => Promise<void>;

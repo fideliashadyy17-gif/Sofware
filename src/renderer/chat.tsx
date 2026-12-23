@@ -6,9 +6,9 @@ import { call } from './bridge';
 import { PauseCard, Progress } from './control';
 import { Markdown } from './markdown';
 import { attempt, get, openSession, project, saveSettings, send, set, show, useApp } from './store';
-import { Button, count, Icon, Logo, money } from './ui';
+import { Button, count, Icon, money } from './ui';
 import { ActionCards } from './actions';
-import { attach, AttachMenu, Attachments } from './attach';
+import { attach, AttachFile, AttachMenu, Attachments } from './attach';
 import { DictationBar, DownloadChip } from './audio-ui';
 import { toggleVoice } from './voice';
 
@@ -22,21 +22,21 @@ const Tool = memo(({ i }: { i: Extract<Item, { type: 'tool' }> }) => {
 });
 const Row = memo(({ i, last, running }: { i: Item; last: boolean; running: boolean }) => {
   switch (i.type) {
-    case 'user': return <div className="me">{!!i.attachments?.length && <div className="atts">{i.attachments.map((a, k) => <button key={k} type="button" title="Voir" className={a.kind === 'image' ? 'pic' : 'chip'} onClick={() => set({ preview: a })}>{a.kind === 'image' ? <img src={`data:${a.mime};base64,${a.data}`} alt={a.name} /> : <><FileText size={13} />{a.name}</>}</button>)}</div>}{i.text && <p>{i.text}</p>}</div>;
+    case 'user': return <div className="me">{!!i.attachments?.length && <div className="atts">{i.attachments.map((a, k) => <button key={k} type="button" title="Voir" className={a.kind === 'image' ? 'pic' : 'chip'} onClick={() => set({ preview: a })}>{a.kind === 'image' ? <img src={`data:${a.mime};base64,${a.data}`} alt={a.name} /> : <><FileText size={14} />{a.name}</>}</button>)}</div>}{i.text && <p>{i.text}</p>}</div>;
     case 'assistant': return i.text.trim() ? <div className={`says ${i.role} ${i.streaming ? 'live' : ''}`}>{i.role === 'review' && <b className="who">Vérificateur</b>}<Markdown text={i.text} /></div> : null;
     case 'tool': return <Tool i={i} />;
     case 'notice': return <div className={`note ${i.level}`}><span className="dot">{i.level === 'info' ? <Info size={14} /> : <TriangleAlert size={14} />}</span><div><p>{i.text}</p>{i.hint && <small>{i.hint}</small>}
       {last && !running && ['steps', 'budget', 'network', 'rate_limit', 'server', 'aborted', 'empty', 'timeout'].includes(i.code ?? '') && <Button small onClick={() => void send('Continue là où tu t’es arrêté.', [])}>Continuer</Button>}
       {['no_key', 'key_refused', 'no_credit', 'forbidden', 'model', 'too_long'].includes(i.code ?? '') && <Button small onClick={() => set({ settingsTab: 'models' })}>Ouvrir les modèles</Button>}{i.code === 'budget' && <Button small onClick={() => set({ settingsTab: 'budget' })}>Modifier le budget</Button>}
       {i.url && <Button small onClick={() => void attempt(() => call('preview.external', i.url!))}>Ouvrir la page</Button>}</div></div>;
-    case 'review': return <div className={`verdict ${i.approved ? 'yes' : 'no'}`}><span className="dot">{i.approved ? <ShieldCheck size={15} /> : <ShieldAlert size={15} />}</span><div><b>{i.approved ? 'Travail vérifié' : 'Corrections demandées'}</b><Markdown text={i.text} />{!!i.problems.length && <ul>{i.problems.map((p, k) => <li key={k}>{p}</li>)}</ul>}</div></div>;
-    case 'document': return <button className="doc" type="button" onClick={() => show('docs', { docId: i.docId })}><span className="sheet"><FileText size={20} /></span><span><b>{i.title}</b><small>Version {i.version}, PDF et Word</small></span><ChevronRight size={16} /></button>;
+    case 'review': return <div className={`verdict ${i.approved ? 'yes' : 'no'}`}><span className="dot">{i.approved ? <ShieldCheck size={16} /> : <ShieldAlert size={16} />}</span><div><b>{i.approved ? 'Travail vérifié' : 'Corrections demandées'}</b><Markdown text={i.text} />{!!i.problems.length && <ul>{i.problems.map((p, k) => <li key={k}>{p}</li>)}</ul>}</div></div>;
+    case 'document': return <button className="doc" type="button" onClick={() => show('docs', { docId: i.docId })}><span className="sheet"><FileText size={18} /></span><span><b>{i.title}</b><small>Version {i.version}, PDF et Word</small></span><ChevronRight size={16} /></button>;
     case 'summary': return <Summary i={i} />;
   }
 });
 function Summary({ i }: { i: Extract<Item, { type: 'summary' }> }) {
   const s = Math.round(i.ms / 1000), t = i.usage.input + i.usage.output;
-  return <div className="sum"><span>{s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}</span>{t > 0 && <span>{count(t)} jetons</span>}{t > 0 && <span>{i.usage.unpriced ? (i.usage.cost ? `${money(i.usage.cost)} + part inconnue` : 'coût inconnu pour ce modèle') : `environ ${money(i.usage.cost)}`}</span>}{i.changes > 0 && <button type="button" onClick={() => show('history')}><Undo2 size={13} />{i.changes} fichier{i.changes > 1 ? 's' : ''} modifié{i.changes > 1 ? 's' : ''}</button>}</div>;
+  return <div className="sum"><span>{s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`}</span>{t > 0 && <span>{count(t)} jetons</span>}{t > 0 && <span>{i.usage.unpriced ? (i.usage.cost ? `${money(i.usage.cost)} + part inconnue` : 'coût inconnu pour ce modèle') : `environ ${money(i.usage.cost)}`}</span>}{i.changes > 0 && <button type="button" onClick={() => show('history')}><Undo2 size={14} />{i.changes} fichier{i.changes > 1 ? 's' : ''} modifié{i.changes > 1 ? 's' : ''}</button>}</div>;
 }
 
 const KEEP = { read: 'lire', write: 'modifier', command: 'exécuter', app: 'ouvrir', web: 'consulter', connector: 'utiliser' };
@@ -54,17 +54,17 @@ function Ask({ q }: { q: Question }) {
   return <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="ask"><b>{q.question}</b><div className="opts">{q.options.map(o => <Button key={o} onClick={() => go(o)}>{o}</Button>)}</div><form onSubmit={e => { e.preventDefault(); go(v); }}><input value={v} onChange={e => setV(e.target.value)} placeholder="Votre réponse" aria-label="Votre réponse" /><Button type="submit" disabled={!v.trim()}>Répondre</Button></form></motion.section>;
 }
 
-export function Composer({ big }: { big?: boolean }) {
+export function Composer({ big, mini }: { big?: boolean; mini?: boolean }) {
   const { draft, attachments, dictation, settings, sessionId, running } = useApp(), ta = useRef<HTMLTextAreaElement>(null), busy = !!sessionId && running[sessionId] !== undefined, held = useApp(s => !!s.sessionId && !!s.pauses[s.sessionId]);
   useLayoutEffect(() => { const t = ta.current!; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 260) + 'px'; }, [draft]);
   return <form className={`composer ${big ? 'big' : ''} ${held ? 'held' : ''}`} onSubmit={e => { e.preventDefault(); void send(); }}>
     <Attachments />
-    <textarea id="composer" ref={ta} rows={1} autoFocus data-focus value={draft} aria-label="Votre demande" placeholder={held ? 'Une remarque avant de continuer ? (facultatif)' : busy ? 'Préparez la suite pendant que l’agent travaille' : big ? 'Décrivez ce que vous voulez obtenir' : 'Demandez une suite ou une correction'} onChange={e => set({ draft: e.target.value })}
+    <textarea id="composer" ref={ta} rows={1} autoFocus data-focus value={draft} aria-label="Votre demande" placeholder={held ? 'Une remarque avant de continuer ? (facultatif)' : busy ? 'Préparez la suite pendant que l’agent travaille' : big || !sessionId ? 'Décrivez ce que vous voulez obtenir' : 'Demandez une suite ou une correction'} onChange={e => set({ draft: e.target.value })}
       onPaste={e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void attach(f); } }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
-    <DictationBar /><div className="bar"><AttachMenu />
+    <DictationBar /><div className="bar">{mini ? <AttachFile /> : <AttachMenu />}
       <Icon label={dictation ? 'Terminer la dictée' : 'Dicter (Ctrl+Maj+D)'} className={dictation ? 'rec' : ''} aria-pressed={!!dictation} onClick={() => void toggleVoice()}><Mic size={18} /></Icon><DownloadChip />
-      <button type="button" className="team" aria-pressed={settings.team} title="Un second agent contrôle le travail avant la conclusion" onClick={() => void saveSettings({ team: !settings.team })}><ShieldCheck size={15} />Vérificateur {settings.team ? 'activé' : 'désactivé'}</button><span className="sp" />
-      {held ? <button type="submit" className="send go" title="Continuer (Entrée)"><Play size={14} fill="currentColor" />{draft.trim() || attachments.length ? 'Envoyer et continuer' : 'Continuer'}</button> : <button type="submit" className="send" aria-label="Envoyer" title={busy ? 'Une tâche est en cours' : 'Envoyer (Entrée)'} disabled={busy || (!draft.trim() && !attachments.length)}><ArrowUp size={19} /></button>}</div>
+      {!mini && <button type="button" className="team" aria-pressed={settings.team} title="Un second agent contrôle le travail avant la conclusion" onClick={() => void saveSettings({ team: !settings.team })}><ShieldCheck size={16} />Vérificateur {settings.team ? 'activé' : 'désactivé'}</button>}<span className="sp" />
+      {held ? <button type="submit" className="send go" title="Continuer (Entrée)"><Play size={14} fill="currentColor" />{draft.trim() || attachments.length ? 'Envoyer et continuer' : 'Continuer'}</button> : <button type="submit" className="send" aria-label="Envoyer" title={busy ? 'Une tâche est en cours' : 'Envoyer (Entrée)'} disabled={busy || (!draft.trim() && !attachments.length)}><ArrowUp size={18} /></button>}</div>
   </form>;
 }
 
@@ -75,7 +75,7 @@ const IDEAS = [
 export function Home() {
   const s = useApp(), p = project(s), key = s.providers.some(x => x.hasKey), h = new Date().getHours(), recent = s.sessions.filter(x => x.projectId === s.projectId).slice(0, 4);
   return <div className="home"><motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}>
-    <Logo src={s.settings.logo} size={44} /><h1>{h < 18 && h > 4 ? 'Bonjour' : 'Bonsoir'}{s.settings.userName && ` ${s.settings.userName}`}, que faut-il faire&nbsp;?</h1>
+    <h1>{h < 18 && h > 4 ? 'Bonjour' : 'Bonsoir'}{s.settings.userName && ` ${s.settings.userName}`}, que faut-il faire&nbsp;?</h1>
     <p className="lead">L’agent travaille dans <button type="button" onClick={() => set({ projectDialog: 'edit' })}>{p?.name}</button>{{ ask: ' et vous demande votre accord avant d’agir.', partial: '. Il est libre dans les dossiers choisis et demande ailleurs.', full: '. L’accès total est activé : seul l’irréversible est confirmé.' }[s.access.mode]}</p>
     {!key && <div className="callout"><span>Aucune clé n’est enregistrée : l’agent ne peut pas encore répondre.</span><Button kind="main" small onClick={() => set({ settingsTab: 'models' })}>Ajouter ma clé</Button></div>}
     <Composer big /><ActionCards /><div className="ideas"><span>Ou partir d’un exemple :</span>{IDEAS.map(i => <button key={i.t} type="button" onClick={() => { set({ draft: i.p }); document.querySelector<HTMLTextAreaElement>('#composer')?.focus(); }}>{i.t}</button>)}</div>
@@ -87,16 +87,16 @@ export function Home() {
 let openedAt = 0;
 const Line = ({ children }: { children: ReactNode }) => { const [fresh] = useState(() => performance.now() - openedAt > 500); return <div className={fresh ? 'item fresh' : 'item'}>{children}</div>; };
 
-export function Chat() {
+export function Chat({ mini }: { mini?: boolean }) {
   const { items, sessionId, running, permissions, questions, pauses } = useApp(), box = useRef<HTMLDivElement>(null), stick = useRef(true), phase = sessionId ? running[sessionId] : undefined, busy = phase !== undefined, held = sessionId ? pauses[sessionId] : undefined, shown = useRef<string | null>(null); if (shown.current !== sessionId) { shown.current = sessionId; openedAt = performance.now(); }
   useEffect(() => { stick.current = true; }, [sessionId]);
   useLayoutEffect(() => { const b = box.current; if (b && stick.current) b.scrollTop = b.scrollHeight; }, [items, permissions, questions, busy, held]);
   const mine = permissions.find(p => p.sessionId === sessionId), first = mine ?? permissions[0];
   const qs = questions.filter(q => q.sessionId === sessionId);
   return <div className="chat">
-    {sessionId ? <div className="log" ref={box} onScroll={e => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }}><div className={`thread ${busy ? (held ? 'held' : mine || qs.length ? '' : 'busy') : ''}`} role="log" aria-live="off">{items.map((i, k) => <Line key={i.id}><Row i={i} last={k >= items.length - 2} running={busy} /></Line>)}{busy && <div className="phase" role="status"><span className="dot"><i /></span>{held ? (held.state === 'pending' ? 'Fin de l’action en cours' : 'En pause') : mine ? 'En attente de votre accord' : qs.length ? 'En attente de votre réponse' : phase}</div>}</div></div> : <Home />}
+    {sessionId ? <div className="log" ref={box} onScroll={e => { const b = e.currentTarget; stick.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }}><div className={`thread ${busy ? (held ? 'held' : mine || qs.length ? '' : 'busy') : ''}`} role="log" aria-live="off">{items.map((i, k) => <Line key={i.id}><Row i={i} last={k >= items.length - 2} running={busy} /></Line>)}{busy && <div className="phase" role="status"><span className="dot"><i /></span>{held ? (held.state === 'pending' ? 'Fin de l’action en cours' : 'En pause') : mine ? 'En attente de votre accord' : qs.length ? 'En attente de votre réponse' : phase}</div>}</div></div> : mini ? null : <Home />}
     <div className="dock"><AnimatePresence mode="popLayout">{first && <Permission key={first.id} p={first} more={permissions.length - 1} />}{qs[0] && <Ask key={qs[0].id} q={qs[0]} />}</AnimatePresence>
       <PauseCard /><Progress />
-      {sessionId && <Composer />}</div>
+      {(sessionId || mini) && <Composer mini={mini} />}</div>
   </div>;
 }

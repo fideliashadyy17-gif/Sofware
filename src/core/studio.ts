@@ -1,8 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { strToU8, zipSync } from 'fflate';
-import type { AccessMode, Attachment, ConnectorState, Decision, Events, FileNode, McpServer, ModelRef, PlanTask, Project, Provider, Question, Session, Settings } from '../shared/types';
+import type { AccessMode, Attachment, BankItem, ConnectorState, Decision, Events, FileNode, McpServer, ModelRef, PlanTask, Project, Provider, Question, Session, Settings } from '../shared/types';
 import { cleanKey, detectKey, SERVICES } from '../shared/services';
 import { Agent } from './agent';
 import { Checkpoints } from './checkpoints';
@@ -10,6 +9,9 @@ import { GitHub } from './connectors/github';
 import { Mcp } from './connectors/mcp';
 import { Supabase } from './connectors/supabase';
 import { Vercel } from './connectors/vercel';
+import { Backup } from './backup';
+import { Bank } from './bank';
+import { Retouch, type TouchInput } from './docs/retouch';
 import { Documents } from './docs/manager';
 import { pdfText } from './docs/pdf';
 import type { Host } from './host';
@@ -22,10 +24,11 @@ import { Journal, Store, Vault } from './store';
 import { resolveIn } from './tools';
 import { clip, IGNORED, inside, looksBinary, readJson, realish, StudioError, uid, writeAtomic } from './util';
 import { Speech } from './speech';
+import { notices } from './notices';
 
 export class Studio {
   private bus = new EventEmitter();
-  store: Store; vault: Vault; journal: Journal; permissions: Permissions; checkpoints: Checkpoints; llm: Llm; agent: Agent; docs: Documents;
+  store: Store; vault: Vault; journal: Journal; permissions: Permissions; checkpoints: Checkpoints; llm: Llm; agent: Agent; docs: Documents; retouch: Retouch; bank: Bank; backup: Backup;
   processes = new Processes((e, d) => this.emit(e, d)); terminals = new Terminals((e, d) => this.emit(e, d));
   preview = new Preview(id => this.touched(id)); mcp: Mcp; github: GitHub; vercel: Vercel; supabase: Supabase; speech: Speech;
   private questions = new Map<string, { q: Question; done: (a: string) => void }>();
@@ -35,7 +38,7 @@ export class Studio {
     this.journal = new Journal(path.join(dir, 'journal.jsonl'), s => this.vault.redact(s));
     this.permissions = new Permissions(this.store, this.journal, (e, d) => this.emit(e, d), { hold: id => this.agent.hold(id), wait: (id, on) => this.agent.waiting(id, on) });
     this.checkpoints = new Checkpoints(path.join(dir, 'sauvegardes'), id => this.emit('changes', { sessionId: id }));
-    this.llm = new Llm(host.fetch); this.docs = new Documents(path.join(dir, 'documents'), host, () => this.store.config.settings, m => this.emit('document', m));
+    this.llm = new Llm(host.fetch); this.docs = new Documents(path.join(dir, 'documents'), host, () => this.store.config.settings, m => this.emit('document', m)); this.retouch = new Retouch(this); this.bank = new Bank(this); this.backup = new Backup(this);
     this.mcp = new Mcp(host, k => this.vault.get(k), s => this.emit('mcp', s)); const tok = (k: string) => () => { const t = this.vault.get(`conn:${k}`); if (!t) throw new StudioError('connector', 'Service non connecté.', 'Connectez-le dans Réglages › Connecteurs.'); return t; };
     this.github = new GitHub(host, tok('github')); this.vercel = new Vercel(host, tok('vercel')); this.supabase = new Supabase(host, tok('supabase')); this.agent = new Agent(this);
     this.speech = new Speech(path.join(dir, 'modeles-voix'), host, e => this.emit('speech', e), { settings: () => this.store.config.settings, providers: () => this.providers(), key: id => this.vault.get(`key:${id}`) });
@@ -44,7 +47,7 @@ export class Studio {
   onAny(cb: (k: keyof Events, d: any) => void) { this.bus.on('*', cb); return () => { this.bus.off('*', cb); }; }
 
   async init() {
-    await this.store.load(); await this.vault.load(); await this.checkpoints.load();
+    await this.store.load(); await this.vault.load(); await this.checkpoints.load(); notices(this);
     if (!this.store.config.projects.length) { const dir = path.join(this.host.documentsDir, 'Agent Studio', 'Espace personnel'); await fs.mkdir(dir, { recursive: true }); this.store.config.projects.push({ id: uid('j'), name: 'Espace personnel', path: dir, instructions: '', memory: [], createdAt: Date.now(), openedAt: Date.now() }); await this.store.save(); }
     // Des discussions existent déjà : cette personne est configurée, même si ses réglages ont dû être recréés. On ne lui redemande rien.
     if (!this.store.config.settings.onboarded && (await this.store.listSessions()).length) { this.store.config.settings.onboarded = true; await this.store.save(); }
@@ -183,6 +186,7 @@ export function createApi(s: Studio) {
     'docs.restore': async (id: string, n: number) => { const r = await s.docs.restore(id, n, await docRoot(id), 'Documents'); s.touched(r.meta.projectId); return r.meta; }, 'docs.remove': (id: string) => s.docs.remove(id),
     'docs.pdf': async (id: string, n: number, answers: boolean) => { const v = (await s.docs.meta(id)).versions.find(x => x.n === n), pdfs = (v?.files ?? []).filter(f => f.endsWith('.pdf')), f = answers ? pdfs[1] : pdfs[0]; if (!f || !existsSync(f)) throw new StudioError('doc', 'Ce PDF n’existe plus sur le disque.', 'Revenez à cette version pour le recréer.'); return (await fs.readFile(f)).toString('base64'); },
     'docs.openFile': async (id: string, f: string) => { if (!(await s.docs.meta(id)).versions.some(v => v.files.includes(f))) throw new StudioError('doc', 'Fichier inconnu.'); if (!existsSync(f)) throw new StudioError('doc', 'Ce fichier a été déplacé ou supprimé.'); await s.host.openPath(f); },
+    'docs.touch': (o: TouchInput) => s.retouch.propose(o), 'docs.touchStop': async (id: string) => { s.retouch.stop(id); }, 'docs.touchKeep': (id: string) => s.retouch.accept(id), 'docs.touchDrop': async (id: string) => { s.retouch.drop(id); },
     'docs.revise': async (o: { docId: string; sections: string[] | null; remarks: string; selection?: string; sessionId?: string }) => { const m = await s.docs.meta(o.docId); s.model(cfg().settings.model); if (!o.remarks.trim()) throw new StudioError('empty', 'Écrivez vos remarques.'); let sid = o.sessionId ?? m.sessionId; const ok = sid && (await s.store.session(sid).then(x => x.projectId === m.projectId, () => false)); if (!ok) { const x: Session = { id: uid('s'), projectId: m.projectId, title: `Reprise : ${m.title}`, createdAt: Date.now(), updatedAt: Date.now(), items: [], llm: [], plan: [], usage: { input: 0, output: 0, cost: 0, unpriced: 0 } }; await s.store.addSession(x); s.emit('session', s.store.meta(x)); sid = x.id; } if (s.agent.running().includes(sid!)) throw new StudioError('busy', 'Une tâche est déjà en cours dans cette discussion.'); void s.agent.start(sid!, o.remarks, [], { doc: { id: o.docId, sections: o.sections, selection: o.selection } }).catch(e => console.error('[agent]', s.vault.redact(String(e?.stack ?? e)))); return sid!; },
     // ── Connecteurs ──
     'connector.connect': async (id: 'github' | 'vercel' | 'supabase', token: string) => { const t = token.trim(); if (!t) throw new StudioError('no_key', 'Collez d’abord votre jeton.'); const C = { github: GitHub, vercel: Vercel, supabase: Supabase }[id]; if (!C) throw new StudioError('connector', 'Service inconnu.'); const live = s[id] as any, probe = new C(s.host, () => t, live.base); cfg().accounts[id] = await probe.me(); await s.vault.set(`conn:${id}`, t); await save(); return s.connectors(); },
@@ -198,7 +202,13 @@ export function createApi(s: Studio) {
     'capture.list': () => s.host.captureSources(), 'capture.take': async (id: string) => (await s.host.capture(id)).toString('base64'),
     // ── Données ──
     /** Sauvegarde complète, sans aucune clé. */
-    'data.export': async () => { const f = await s.host.saveAs(`agent-studio-sauvegarde-${new Date().toLocaleDateString('sv')}.zip`); if (!f) return null; await s.store.flushAll(); const z: Record<string, Uint8Array> = {}; const walk = async (d: string) => { for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) { const p = path.join(d, e.name), rel = path.relative(s.dir, p).split(path.sep).join('/'); if (e.isDirectory()) { if (['sessions', 'documents', 'sauvegardes'].includes(rel.split('/')[0])) await walk(p); } else if (/^(config\.json|sessions\.json|usage\.jsonl|journal\.jsonl)$/.test(rel) || /^(sessions|documents|sauvegardes)\//.test(rel)) z[rel] = new Uint8Array(await fs.readFile(p)); } }; await walk(s.dir); z['LISEZ-MOI.txt'] = strToU8('Sauvegarde Agent Studio. Les clés API ne sont pas incluses.'); await writeAtomic(f, Buffer.from(zipSync(z, { level: 6 }))); return f; },
+    // ── Banque de questions ──
+    'bank.list': () => s.bank.list(), 'bank.save': (x: unknown) => s.bank.save(x), 'bank.remove': (ids: string[]) => s.bank.remove(ids), 'bank.undo': (l: BankItem[]) => s.bank.merge(l), 'bank.html': (id: string) => s.bank.html(id),
+    'bank.offer': (docId: string) => s.bank.offer(docId), 'bank.fromDoc': (o: Parameters<Bank['fromDoc']>[0]) => s.bank.fromDoc(o), 'bank.insert': (o: Parameters<Bank['insert']>[0]) => s.bank.insert(o),
+    // ── Sauvegarde ──
+    'data.export': () => s.backup.save(), 'data.inspect': () => s.backup.inspect(), 'data.restore': (token: string, o: { settings: boolean }) => s.backup.restore(token, o), 'data.close': async () => { s.backup.close(); },
+    /** Notification d'essai, demandée dans les réglages. */
+    'notify.test': async () => { s.host.notify?.({ title: 'Travail terminé', body: 'Voici à quoi ressemblera la notification.' }, () => s.host.focusMain?.()); return !!s.host.notify; },
     'data.openFolder': async () => s.host.openPath(s.dir),
   };
 }

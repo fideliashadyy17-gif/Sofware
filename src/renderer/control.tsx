@@ -16,12 +16,12 @@ export function AccessChoice({ onDone }: { onDone?: () => void }) {
   const { access } = useApp();
   const pick = (m: AccessMode) => { if (m === access.mode) return; if (m === 'full') { onDone?.(); set({ askFull: true }); } else if (m === 'partial' && !access.folders.length) void pickFolder(); else void setAccess(m); };
   return <div className="levels" role="radiogroup" aria-label="Niveau d’accès">{MODES.map(m => { const { name, I, d } = LEVEL[m], on = access.mode === m; return <div key={m} className={`level m-${m} ${on ? 'on' : ''}`}><button type="button" role="radio" aria-checked={on} onClick={() => pick(m)}><I size={18} /><span><b>{name}</b><small>{d}</small></span>{on && <Check size={16} />}</button>
-    {m === 'partial' && on && <div className="folders">{access.folders.map(f => <span key={f} className="chip" title={f}><span>{f}</span><button type="button" aria-label={`Retirer ${f}`} onClick={() => { const l = access.folders.filter(x => x !== f); void setAccess(l.length ? 'partial' : 'ask', l); }}><X size={12} /></button></span>)}<button type="button" className="link" onClick={() => void pickFolder()}><FolderPlus size={14} />Ajouter un dossier</button></div>}</div>; })}</div>;
+    {m === 'partial' && on && <div className="folders">{access.folders.map(f => <span key={f} className="chip" title={f}><span>{f}</span><button type="button" aria-label={`Retirer ${f}`} onClick={() => { const l = access.folders.filter(x => x !== f); void setAccess(l.length ? 'partial' : 'ask', l); }}><X size={14} /></button></span>)}<button type="button" className="link" onClick={() => void pickFolder()}><FolderPlus size={14} />Ajouter un dossier</button></div>}</div>; })}</div>;
 }
 /** Toujours visible en haut de la fenêtre. En accès élargi, un seul clic suffit pour revenir à « Demander ». */
 export function AccessMenu() {
   const { access } = useApp(), { name, I } = LEVEL[access.mode];
-  return <div className={`access m-${access.mode}`}><Pop align="right" className="acc" button={({ open, toggle }) => <button type="button" className="lvl" aria-expanded={open} onClick={toggle} title="Niveau d’accès de l’agent"><I size={15} /><span>{access.mode === 'full' ? 'Accès total' : name}</span><ChevronDown size={13} /></button>}>{close => <><h4>Niveau d’accès</h4><AccessChoice onDone={close} /><footer><small>Toujours confirmé : effacer définitivement, formater, publier, modifier une base.</small></footer></>}</Pop>
+  return <div className={`access m-${access.mode}`}><Pop align="right" className="acc" button={({ open, toggle }) => <button type="button" className="lvl" aria-expanded={open} onClick={toggle} title="Niveau d’accès de l’agent"><I size={16} /><span>{access.mode === 'full' ? 'Accès total' : name}</span><ChevronDown size={14} /></button>}>{close => <><h4>Niveau d’accès</h4><AccessChoice onDone={close} /><footer><small>Toujours confirmé : effacer définitivement, formater, publier, modifier une base.</small></footer></>}</Pop>
     {access.mode !== 'ask' && <button type="button" className="back" title="Revenir à « Demander »" aria-label="Revenir à « Demander »" onClick={() => void setAccess('ask')}><Undo2 size={14} /></button>}</div>;
 }
 export function FullDialog() {
@@ -34,8 +34,8 @@ export function FullDialog() {
 /** Pause, Continuer et Arrêter : toujours au même endroit. */
 export function Controls() {
   const { running, sessionId, pauses } = useApp(), n = Object.keys(running).length, here = sessionId && running[sessionId] !== undefined ? sessionId : null, held = here ? pauses[here] : undefined;
-  return <>{here && (held ? <button type="button" className="hold on" onClick={() => void resume()} title="Continuer la tâche (Ctrl+Maj+P)"><Play size={13} fill="currentColor" /><span>Continuer</span></button> : <button type="button" className="hold" onClick={pause} title="Mettre la tâche en pause (Ctrl+Maj+P)"><Pause size={13} fill="currentColor" /><span>Pause</span></button>)}
-    <button type="button" className="stop" disabled={!n} onClick={stop} title="Arrêter la tâche en cours (Ctrl+.)"><Square size={12} fill="currentColor" /><span>Arrêter</span></button></>;
+  return <>{here && (held ? <button type="button" className="hold on" onClick={() => void resume()} title="Continuer la tâche (Ctrl+Maj+P)"><Play size={14} fill="currentColor" /><span>Continuer</span></button> : <button type="button" className="hold" onClick={pause} title="Mettre la tâche en pause (Ctrl+Maj+P)"><Pause size={14} fill="currentColor" /><span>Pause</span></button>)}
+    <button type="button" className="stop" disabled={!n} onClick={stop} title="Arrêter la tâche en cours (Ctrl+.)"><Square size={14} fill="currentColor" /><span>Arrêter</span></button></>;
 }
 /** Explique précisément l'état de la pause. */
 export function PauseCard() {
