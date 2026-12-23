@@ -17,11 +17,11 @@ export interface State {
   filesTick: number; docsTick: number; changesTick: number; procs: Record<string, ProcView>; toasts: Toast[]; update: UpdateState;
   draft: string; attachments: Attachment[]; dirtyFile: boolean;
   dictation: { phase: 'starting' | 'on' | 'finishing'; pending: number; silent: boolean; device: string } | null; audio: { state: 'record' | 'reading'; name: string } | { state: 'review'; name: string; pcm: Int16Array } | null; speechSetup: boolean; speechDl: { id: 'base' | 'small'; done: number } | null; speechTick: number;
-  preview: Attachment | null; capture: 'screen' | 'camera' | null; reading: string | null;
+  action: { kind: 'exam' | 'site' | 'audio' } | { kind: 'pdf'; name: string; atts?: Attachment[] } | null; preview: Attachment | null; capture: 'screen' | 'camera' | null; reading: string | null;
 }
 export const useApp = create<State>(() => ({
   ready: false, version: '', windows: true, encryption: true, settings: null as any, providers: [], projects: [], sessions: [], connectors: [], mcp: [], mcpStates: {}, projectId: '', sessionId: null, items: [], plan: [], usage: zero, run: zero,
-  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, preview: null, capture: null, reading: null,
+  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, action: null, preview: null, capture: null, reading: null,
 }));
 export const set = useApp.setState, get = useApp.getState;
 
@@ -58,15 +58,17 @@ export async function openSession(id: string) {
 export const newSession = () => { wanted = ''; set({ sessionId: null, items: [], plan: [], usage: zero, run: zero }); document.querySelector<HTMLTextAreaElement>('#composer')?.focus(); };
 export async function removeSession(id: string) { await attempt(async () => { await call('session.remove', id); set(s => ({ sessions: s.sessions.filter(x => x.id !== id) })); if (get().sessionId === id) newSession(); }); }
 
+/** Sans clé, on ouvre les réglages au lieu de perdre ce qui vient d'être préparé. */
+export const hasKey = () => { const s = get(); if (s.providers.find(p => p.id === s.settings.model.providerId)?.hasKey) return true; toast('Ajoutez d’abord votre clé API.', 'info', 'Ce que vous avez préparé reste ouvert.'); set({ settingsTab: 'models' }); return false; };
 let sending = false;
-export async function send(text = get().draft, attachments = get().attachments) {
-  const s = get(); if (s.sessionId && s.pauses[s.sessionId]) return resume(); if (sending || (!text.trim() && !attachments.length) || (s.sessionId && s.running[s.sessionId] !== undefined)) return; sending = true;
+export async function send(text = get().draft, attachments = get().attachments): Promise<boolean> {
+  const s = get(); if (s.sessionId && s.pauses[s.sessionId]) { await resume(); return true; } if (sending || (!text.trim() && !attachments.length) || (s.sessionId && s.running[s.sessionId] !== undefined)) return false; sending = true;
   try {
     let id = s.sessionId; const made = !id;
     if (!id) { const m = await call('session.create', s.projectId); id = m.id; wanted = id; set({ sessionId: id, items: [], plan: [], usage: zero, run: zero }); }
     try { await call('agent.send', id, text, attachments); } catch (e) { if (made) { await call('session.remove', id).catch(() => {}); set(x => ({ sessionId: null, sessions: x.sessions.filter(y => y.id !== id) })); } throw e; }
-    if (text === get().draft) set({ draft: '', attachments: [] });
-  } catch (e) { fail(e); if ((e as ApiError).code === 'no_key') set({ settingsTab: 'models' }); } finally { sending = false; }
+    if (text === get().draft) set({ draft: '', attachments: [] }); return true;
+  } catch (e) { fail(e); if ((e as ApiError).code === 'no_key') set({ settingsTab: 'models' }); return false; } finally { sending = false; }
 }
 export const stop = () => { const s = get(); const id = s.sessionId && s.running[s.sessionId] !== undefined ? s.sessionId : undefined; void attempt(() => call('agent.stop', id)); };
 export const pause = () => { const id = get().sessionId; if (id && get().running[id] !== undefined) void attempt(() => call('agent.pause', id)); };

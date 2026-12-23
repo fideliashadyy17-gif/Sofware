@@ -37,6 +37,8 @@ export interface Settings {
   reduceMotion: boolean;
   userName: string;
   school: string;
+  /** Derniers choix des actions de l'accueil, pour ne pas les ressaisir. */
+  quick?: { exam?: { subject: string; level: string; criteria: ('A' | 'B' | 'C' | 'D')[]; minutes: number; lang: 'fr' | 'en' }; site?: { pages: 'one' | 'many'; style: 'sobre' | 'chaleureux' | 'vif' } };
   model: ModelRef;
   reviewModel?: ModelRef;
   team: boolean;

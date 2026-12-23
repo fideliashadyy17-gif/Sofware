@@ -1,4 +1,4 @@
-import { AppWindow, ArrowUp, BookOpen, ChevronRight, Database, FileText, FolderSearch, Globe, GraduationCap, Hand, Image as Img, Info, Mic, Pencil, Plug, Server, ShieldAlert, ShieldCheck, Terminal, Trash2, TriangleAlert, Undo2, Upload, Play, Wrench } from 'lucide-react';
+import { AppWindow, ArrowUp, ChevronRight, Database, FileText, FolderSearch, Globe, Hand, Image as Img, Info, Mic, Pencil, Plug, Server, ShieldAlert, ShieldCheck, Terminal, Trash2, TriangleAlert, Undo2, Upload, Play } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Item, PermissionRequest, Question } from '../shared/types';
@@ -7,6 +7,7 @@ import { PauseCard, Progress } from './control';
 import { Markdown } from './markdown';
 import { attempt, get, openSession, project, saveSettings, send, set, show, useApp } from './store';
 import { Button, count, Icon, Logo, money } from './ui';
+import { ActionCards } from './actions';
 import { attach, AttachMenu, Attachments } from './attach';
 import { DictationBar, DownloadChip } from './audio-ui';
 import { toggleVoice } from './voice';
@@ -58,7 +59,7 @@ export function Composer({ big }: { big?: boolean }) {
   useLayoutEffect(() => { const t = ta.current!; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 260) + 'px'; }, [draft]);
   return <form className={`composer ${big ? 'big' : ''} ${held ? 'held' : ''}`} onSubmit={e => { e.preventDefault(); void send(); }}>
     <Attachments />
-    <textarea id="composer" ref={ta} rows={1} autoFocus value={draft} aria-label="Votre demande" placeholder={held ? 'Une remarque avant de continuer ? (facultatif)' : busy ? 'Préparez la suite pendant que l’agent travaille' : big ? 'Décrivez ce que vous voulez obtenir' : 'Demandez une suite ou une correction'} onChange={e => set({ draft: e.target.value })}
+    <textarea id="composer" ref={ta} rows={1} autoFocus data-focus value={draft} aria-label="Votre demande" placeholder={held ? 'Une remarque avant de continuer ? (facultatif)' : busy ? 'Préparez la suite pendant que l’agent travaille' : big ? 'Décrivez ce que vous voulez obtenir' : 'Demandez une suite ou une correction'} onChange={e => set({ draft: e.target.value })}
       onPaste={e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void attach(f); } }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
     <DictationBar /><div className="bar"><AttachMenu />
       <Icon label={dictation ? 'Terminer la dictée' : 'Dicter (Ctrl+Maj+D)'} className={dictation ? 'rec' : ''} aria-pressed={!!dictation} onClick={() => void toggleVoice()}><Mic size={18} /></Icon><DownloadChip />
@@ -68,10 +69,8 @@ export function Composer({ big }: { big?: boolean }) {
 }
 
 const IDEAS = [
-  { I: Globe, t: 'Un site avec aperçu', p: 'Crée un site d’une page pour présenter mon établissement : accueil, programmes, contact. Il doit être parfait sur téléphone. Vérifie-le avant de conclure.' },
-  { I: GraduationCap, t: 'Un examen MYP et son corrigé', p: 'Prépare un examen MYP de mathématiques, 4e année, critères A à D, 32 points, avec un corrigé séparé. Vérifie tous les calculs.' },
-  { I: BookOpen, t: 'Une fiche de révision', p: 'Rédige une fiche de révision d’une page sur le théorème de Pythagore, avec un schéma et trois exercices corrigés.' },
-  { I: Wrench, t: 'Corriger un projet', p: 'Examine ce projet, lance ses tests, corrige les erreurs et explique-moi simplement ce qui n’allait pas.' },
+  { t: 'Une fiche de révision', p: 'Rédige une fiche de révision d’une page sur le théorème de Pythagore, avec un schéma et trois exercices corrigés.' },
+  { t: 'Corriger un projet', p: 'Examine ce projet, lance ses tests, corrige les erreurs et explique-moi simplement ce qui n’allait pas.' },
 ];
 export function Home() {
   const s = useApp(), p = project(s), key = s.providers.some(x => x.hasKey), h = new Date().getHours(), recent = s.sessions.filter(x => x.projectId === s.projectId).slice(0, 4);
@@ -79,7 +78,7 @@ export function Home() {
     <Logo src={s.settings.logo} size={44} /><h1>{h < 18 && h > 4 ? 'Bonjour' : 'Bonsoir'}{s.settings.userName && ` ${s.settings.userName}`}, que faut-il faire&nbsp;?</h1>
     <p className="lead">L’agent travaille dans <button type="button" onClick={() => set({ projectDialog: 'edit' })}>{p?.name}</button>{{ ask: ' et vous demande votre accord avant d’agir.', partial: '. Il est libre dans les dossiers choisis et demande ailleurs.', full: '. L’accès total est activé : seul l’irréversible est confirmé.' }[s.access.mode]}</p>
     {!key && <div className="callout"><span>Aucune clé n’est enregistrée : l’agent ne peut pas encore répondre.</span><Button kind="main" small onClick={() => set({ settingsTab: 'models' })}>Ajouter ma clé</Button></div>}
-    <Composer big /><div className="ideas">{IDEAS.map(i => <button key={i.t} type="button" onClick={() => { set({ draft: i.p }); document.querySelector<HTMLTextAreaElement>('#composer')?.focus(); }}><i.I size={15} />{i.t}</button>)}</div>
+    <Composer big /><ActionCards /><div className="ideas"><span>Ou partir d’un exemple :</span>{IDEAS.map(i => <button key={i.t} type="button" onClick={() => { set({ draft: i.p }); document.querySelector<HTMLTextAreaElement>('#composer')?.focus(); }}>{i.t}</button>)}</div>
     {!!recent.length && <div className="recent"><h2>Reprendre</h2>{recent.map(r => <button key={r.id} type="button" onClick={() => void openSession(r.id)}><span>{r.title}</span><small>{new Date(r.updatedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })}</small></button>)}</div>}
   </motion.div></div>;
 }

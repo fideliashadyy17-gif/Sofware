@@ -16,13 +16,13 @@ async function image(f: Blob, name: string, from?: Attachment['from']): Promise<
   const b = await createImageBitmap(f).catch(() => { throw new Error(`« ${name} » n’est pas une image lisible.`); }), k = Math.min(1, 1568 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k));
   const x = c.getContext('2d')!, png = f.type === 'image/png' && b.width * b.height * k * k < 900_000; if (!png) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); } x.drawImage(b, 0, 0, c.width, c.height); b.close(); const mime = png ? 'image/png' : 'image/jpeg'; return { name, kind: 'image', mime, data: c.toDataURL(mime, 0.88).split(',')[1], ...(from ? { from } : {}) };
 }
-async function one(f: File): Promise<Attachment[]> {
+export async function one(f: File, held = get().attachments.length): Promise<Attachment[]> {
   if (f.size > 25_000_000) throw new Error(`« ${f.name} » dépasse 25 Mo.`); if (/^image\/(png|jpeg|webp|gif|bmp|avif)$/.test(f.type)) return [await image(f, f.name)];
   if (/\.(heic|heif)$/i.test(f.name)) throw new Error(`« ${f.name} » est au format HEIC de l’iPhone. Convertissez-le en JPG, puis réessayez.`);
   const raw = await toBase64(f), a = await call('attachment.read', f.name, raw);
   if (a.scanned) {
     // PDF scanné : il ne contient que des photos de pages. On les joint comme images.
-    const room = Math.max(1, Math.min(8, MAX - get().attachments.length)), { pages, total } = await pdfImages(raw, room); toast(`« ${f.name} » est un PDF scanné.`, 'info', `${pages.length} page${pages.length > 1 ? 's' : ''} sur ${total} jointe${pages.length > 1 ? 's' : ''} en image. Choisissez un modèle qui lit les images.`);
+    const room = Math.max(1, Math.min(8, MAX - held)), { pages, total } = await pdfImages(raw, room); toast(`« ${f.name} » est un PDF scanné.`, 'info', `${pages.length} page${pages.length > 1 ? 's' : ''} sur ${total} jointe${pages.length > 1 ? 's' : ''} en image. Choisissez un modèle qui lit les images.`);
     return pages.map((data, i) => ({ name: `${f.name}, page ${i + 1}`, kind: 'image', mime: 'image/jpeg', data }));
   }
   if (/\.pdf$/i.test(f.name)) pdfs.set(a, raw); return [a];
