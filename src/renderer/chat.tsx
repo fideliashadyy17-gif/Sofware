@@ -1,12 +1,14 @@
-import { AppWindow, ArrowUp, BookOpen, ChevronRight, Database, FileText, FolderSearch, Globe, GraduationCap, Hand, Image as Img, Info, Mic, Paperclip, Pencil, Plug, Server, ShieldAlert, ShieldCheck, Terminal, Trash2, TriangleAlert, Undo2, Upload, Play, Wrench, X } from 'lucide-react';
+import { AppWindow, ArrowUp, BookOpen, ChevronRight, Database, FileText, FolderSearch, Globe, GraduationCap, Hand, Image as Img, Info, Mic, Pencil, Plug, Server, ShieldAlert, ShieldCheck, Terminal, Trash2, TriangleAlert, Undo2, Upload, Play, Wrench } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { Attachment, Item, PermissionRequest, Question } from '../shared/types';
+import type { Item, PermissionRequest, Question } from '../shared/types';
 import { call } from './bridge';
 import { PauseCard, Progress } from './control';
 import { Markdown } from './markdown';
-import { attempt, fail, get, openSession, project, saveSettings, send, set, show, toast, useApp } from './store';
-import { Button, count, Icon, Logo, money, toBase64 } from './ui';
+import { attempt, get, openSession, project, saveSettings, send, set, show, useApp } from './store';
+import { Button, count, Icon, Logo, money } from './ui';
+import { attach, AttachMenu, Attachments } from './attach';
+import { DictationBar, DownloadChip } from './audio-ui';
 import { toggleVoice } from './voice';
 
 const ICON: [RegExp, typeof Terminal][] = [[/^(run_command)/, Terminal], [/^(start_server|server_)/, Server], [/^(write|edit|move)_file/, Pencil], [/delete/, Trash2], [/^(list|search)_files/, FolderSearch], [/read_file/, FileText], [/^document/, FileText], [/web/, Globe], [/open_app/, AppWindow], [/preview/, Img], [/supabase/, Database], [/github_push|vercel_deploy/, Upload]];
@@ -19,7 +21,7 @@ const Tool = memo(({ i }: { i: Extract<Item, { type: 'tool' }> }) => {
 });
 const Row = memo(({ i, last, running }: { i: Item; last: boolean; running: boolean }) => {
   switch (i.type) {
-    case 'user': return <div className="me">{!!i.attachments?.length && <div className="atts">{i.attachments.map((a, k) => a.kind === 'image' ? <img key={k} src={`data:${a.mime};base64,${a.data}`} alt={a.name} /> : <span key={k} className="chip"><FileText size={13} />{a.name}</span>)}</div>}{i.text && <p>{i.text}</p>}</div>;
+    case 'user': return <div className="me">{!!i.attachments?.length && <div className="atts">{i.attachments.map((a, k) => <button key={k} type="button" title="Voir" className={a.kind === 'image' ? 'pic' : 'chip'} onClick={() => set({ preview: a })}>{a.kind === 'image' ? <img src={`data:${a.mime};base64,${a.data}`} alt={a.name} /> : <><FileText size={13} />{a.name}</>}</button>)}</div>}{i.text && <p>{i.text}</p>}</div>;
     case 'assistant': return i.text.trim() ? <div className={`says ${i.role} ${i.streaming ? 'live' : ''}`}>{i.role === 'review' && <b className="who">Vérificateur</b>}<Markdown text={i.text} /></div> : null;
     case 'tool': return <Tool i={i} />;
     case 'notice': return <div className={`note ${i.level}`}><span className="dot">{i.level === 'info' ? <Info size={14} /> : <TriangleAlert size={14} />}</span><div><p>{i.text}</p>{i.hint && <small>{i.hint}</small>}
@@ -51,27 +53,15 @@ function Ask({ q }: { q: Question }) {
   return <motion.section layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="ask"><b>{q.question}</b><div className="opts">{q.options.map(o => <Button key={o} onClick={() => go(o)}>{o}</Button>)}</div><form onSubmit={e => { e.preventDefault(); go(v); }}><input value={v} onChange={e => setV(e.target.value)} placeholder="Votre réponse" aria-label="Votre réponse" /><Button type="submit" disabled={!v.trim()}>Répondre</Button></form></motion.section>;
 }
 
-export async function attach(files: Iterable<File>) {
-  for (const f of files) try {
-    if (get().attachments.length >= 12) { toast('12 pièces jointes au maximum.', 'error'); return; }
-    if (f.size > 25_000_000) throw new Error(`« ${f.name} » dépasse 25 Mo.`);
-    let a: Attachment;
-    if (/^image\/(png|jpeg|webp|gif|bmp)$/.test(f.type)) {
-      const b = await createImageBitmap(f).catch(() => { throw new Error(`« ${f.name} » n’est pas une image lisible.`); }), k = Math.min(1, 1568 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); const x = c.getContext('2d')!; const png = f.type === 'image/png' && b.width * b.height * k * k < 900_000; if (!png) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); } x.drawImage(b, 0, 0, c.width, c.height); const mime = png ? 'image/png' : 'image/jpeg'; a = { name: f.name, kind: 'image', mime, data: c.toDataURL(mime, 0.88).split(',')[1] };
-    } else a = await call('attachment.read', f.name, await toBase64(f));
-    set(s => ({ attachments: [...s.attachments, a] }));
-  } catch (e) { fail(e); }
-}
-
 export function Composer({ big }: { big?: boolean }) {
-  const { draft, attachments, listening, settings, sessionId, running } = useApp(), ta = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), busy = !!sessionId && running[sessionId] !== undefined, held = useApp(s => !!s.sessionId && !!s.pauses[s.sessionId]);
+  const { draft, attachments, dictation, settings, sessionId, running } = useApp(), ta = useRef<HTMLTextAreaElement>(null), busy = !!sessionId && running[sessionId] !== undefined, held = useApp(s => !!s.sessionId && !!s.pauses[s.sessionId]);
   useLayoutEffect(() => { const t = ta.current!; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 260) + 'px'; }, [draft]);
   return <form className={`composer ${big ? 'big' : ''} ${held ? 'held' : ''}`} onSubmit={e => { e.preventDefault(); void send(); }}>
-    {!!attachments.length && <div className="atts">{attachments.map((a, i) => <span key={i} className="att">{a.kind === 'image' ? <img src={`data:${a.mime};base64,${a.data}`} alt="" /> : <FileText size={15} />}<span>{a.name}</span><button type="button" aria-label={`Retirer ${a.name}`} onClick={() => set({ attachments: attachments.filter((_, j) => j !== i) })}><X size={13} /></button></span>)}</div>}
+    <Attachments />
     <textarea id="composer" ref={ta} rows={1} autoFocus value={draft} aria-label="Votre demande" placeholder={held ? 'Une remarque avant de continuer ? (facultatif)' : busy ? 'Préparez la suite pendant que l’agent travaille' : big ? 'Décrivez ce que vous voulez obtenir' : 'Demandez une suite ou une correction'} onChange={e => set({ draft: e.target.value })}
       onPaste={e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void attach(f); } }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
-    <div className="bar"><input ref={file} type="file" multiple hidden onChange={e => { void attach([...e.target.files!]); e.target.value = ''; }} /><Icon label="Joindre des fichiers" onClick={() => file.current!.click()}><Paperclip size={18} /></Icon>
-      <Icon label={listening ? 'Arrêter la dictée' : 'Dicter (Ctrl+Maj+D)'} className={listening ? 'rec' : ''} aria-pressed={listening} onClick={() => void toggleVoice()}><Mic size={18} /></Icon>
+    <DictationBar /><div className="bar"><AttachMenu />
+      <Icon label={dictation ? 'Terminer la dictée' : 'Dicter (Ctrl+Maj+D)'} className={dictation ? 'rec' : ''} aria-pressed={!!dictation} onClick={() => void toggleVoice()}><Mic size={18} /></Icon><DownloadChip />
       <button type="button" className="team" aria-pressed={settings.team} title="Un second agent contrôle le travail avant la conclusion" onClick={() => void saveSettings({ team: !settings.team })}><ShieldCheck size={15} />Vérificateur {settings.team ? 'activé' : 'désactivé'}</button><span className="sp" />
       {held ? <button type="submit" className="send go" title="Continuer (Entrée)"><Play size={14} fill="currentColor" />{draft.trim() || attachments.length ? 'Envoyer et continuer' : 'Continuer'}</button> : <button type="submit" className="send" aria-label="Envoyer" title={busy ? 'Une tâche est en cours' : 'Envoyer (Entrée)'} disabled={busy || (!draft.trim() && !attachments.length)}><ArrowUp size={19} /></button>}</div>
   </form>;

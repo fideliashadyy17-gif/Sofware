@@ -200,6 +200,6 @@ export class Llm {
 
 function toModel(m: any): ModelInfo {
   const per = (v: any) => (v === undefined || v === null || !(Number(v) >= 0) ? undefined : Number(v) * 1e6);
-  return { id: String(m.id ?? m.name ?? '').replace(/^models\//, ''), name: m.display_name ?? (m.name && m.name !== m.id ? m.name : undefined), inPrice: per(m.pricing?.prompt) ?? m.pricing?.input, outPrice: per(m.pricing?.completion) ?? m.pricing?.output, context: m.context_length ?? m.context_window ?? undefined };
+  return { id: String(m.id ?? m.name ?? '').replace(/^models\//, ''), name: m.display_name ?? (m.name && m.name !== m.id ? m.name : undefined), inPrice: per(m.pricing?.prompt) ?? m.pricing?.input, outPrice: per(m.pricing?.completion) ?? m.pricing?.output, context: m.context_length ?? m.context_window ?? undefined, ...(m.architecture?.input_modalities?.includes('audio') ? { audio: true } : {}) };
 }
 export const estimateTokens = (ms: LlmMessage[], extra = 0) => Math.ceil(ms.reduce((n, m) => n + (m.role === 'user' ? m.content.reduce((k, c) => k + (c.type === 'text' ? c.text.length : 5000), 0) : m.role === 'tool' ? m.text.length : m.text.length + m.toolCalls.reduce((k, t) => k + t.args.length, 0)), extra) / 3.6);

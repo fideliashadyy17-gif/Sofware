@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { strFromU8, unzipSync } from 'fflate';
+import { officeText } from './office';
 import type { Danger, PermAction, Project, Session } from '../shared/types';
 import { classifyCommand, isSensitive, scriptIsFinal, staysInside } from './permissions';
 import type { ToolDef } from './providers';
@@ -47,7 +47,6 @@ async function writable(c: Ctx, p: string, verb: string) {
 }
 const ctxOf = (c: Ctx) => ({ sessionId: c.session.id, projectId: c.project.id, runId: c.runId });
 const scoped = (c: Ctx, id: string, sec?: string) => { if (!c.docScope) return; if (c.docScope.id !== id || (c.docScope.sections && !c.docScope.sections.includes(sec ?? ''))) throw new StudioError('scope', `Reprise ciblée : seules ces sections peuvent changer : ${c.docScope.sections?.join(', ') ?? 'celles du document demandé'}.`); };
-export function docxText(b: Buffer) { const x = unzipSync(new Uint8Array(b), { filter: f => f.name === 'word/document.xml' })['word/document.xml']; if (!x) throw new StudioError('file', 'Document Word illisible.'); return strFromU8(x).replace(/<w:tab\/>/g, '\t').replace(/<\/w:p>|<w:br\/>/g, '\n').replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot|apos);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" } as any)[e]); }
 
 /** Remplace un passage unique ; tolère les fins de ligne Windows. */
 export function replaceOnce(src: string, a: string, b: string, all = false): string {
@@ -78,9 +77,9 @@ export const TOOLS: Tool[] = [
   // ── Fichiers ──
   { name: 'list_files', review: true, description: 'Liste les fichiers d’un dossier du projet, en profondeur.', parameters: o({ path: S('Dossier, « . » par défaut'), depth: N('Profondeur, 3 par défaut') }), title: a => `Parcourir ${!a.path || a.path === '.' ? 'le projet' : a.path}`,
     async run(a, c) { const r = await readable(c, a.path || '.'); const out: string[] = []; const walk = async (d: string, n: number, pre: string) => { for (const e of (await fs.readdir(d, { withFileTypes: true })).sort((x, y) => Number(y.isDirectory()) - Number(x.isDirectory()) || x.name.localeCompare(y.name))) { if (out.length > 600) return; if (e.isDirectory()) { out.push(`${pre}${e.name}/${IGNORED.has(e.name) ? ' (non détaillé)' : ''}`); if (n > 1 && !IGNORED.has(e.name)) await walk(path.join(d, e.name), n - 1, pre + '  '); } else out.push(pre + e.name); } }; await walk(r.abs, Math.min(8, a.depth || 3), ''); return out.join('\n') || '(dossier vide)'; } },
-  { name: 'read_file', review: true, description: 'Lit un fichier : texte, code, PDF, Word ou image.', parameters: o({ path: S('Chemin'), offset: N('Première ligne, à partir de 1'), limit: N('Nombre de lignes, 1500 par défaut') }, ['path']), title: a => `Lire ${a.path}`,
+  { name: 'read_file', review: true, description: 'Lit un fichier : texte, code, PDF, Word, Excel, PowerPoint ou image.', parameters: o({ path: S('Chemin'), offset: N('Première ligne, à partir de 1'), limit: N('Nombre de lignes, 1500 par défaut') }, ['path']), title: a => `Lire ${a.path}`,
     async run(a, c) { const r = await readable(c, must(a.path, 'path')); const b = await fs.readFile(r.abs).catch((e: any) => { throw new StudioError('file', e.code === 'ENOENT' ? `Fichier introuvable : ${a.path}` : e.code === 'EISDIR' ? 'C’est un dossier : utilise list_files.' : e.message); });
-      const ext = path.extname(r.abs).toLowerCase(); if (ext === '.pdf') return clip(await pdfText(b), 60_000); if (ext === '.docx') return clip(docxText(b), 60_000);
+      const ext = path.extname(r.abs).toLowerCase(); if (ext === '.pdf') return clip(await pdfText(b), 60_000); const office = officeText(ext, b); if (office !== undefined) return clip(office, 60_000);
       if (/^\.(png|jpe?g|gif|webp)$/.test(ext)) { if (b.length > 4_000_000) throw new StudioError('file', 'Image trop lourde (plus de 4 Mo).'); const z = b.length > 24 ? imageSize(b) : undefined; return { text: `Image ${r.rel}${z ? ` (${z.width}×${z.height})` : ''}, jointe ci-après.`, image: { mime: ext === '.png' ? 'image/png' : ext === '.gif' ? 'image/gif' : ext === '.webp' ? 'image/webp' : 'image/jpeg', data: b.toString('base64') } }; }
       if (looksBinary(b)) throw new StudioError('file', 'Fichier binaire non lisible.'); const l = b.toString('utf8').split(/\r?\n/), from = Math.max(1, a.offset || 1), n = Math.min(5000, a.limit || 1500), part = l.slice(from - 1, from - 1 + n); return clip(part.map((x, i) => `${from + i}\t${x}`).join('\n'), 90_000) + (from - 1 + n < l.length ? `\n[… ${l.length - (from - 1 + n)} lignes suivantes]` : ''); } },
   { name: 'search_files', review: true, description: 'Recherche un texte ou une expression régulière dans les fichiers du projet.', parameters: o({ pattern: S('Texte ou expression régulière'), path: S('Dossier de départ'), extension: S('Filtre, ex. « .ts »') }, ['pattern']), title: a => `Rechercher « ${a.pattern} »`,

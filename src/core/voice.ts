@@ -1,9 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import type { Events } from '../shared/types';
+import { spawn } from 'node:child_process';
 import { isWin, StudioError } from './util';
 
-/** Reconnaissance vocale intégrée à Windows : gratuite, hors ligne, aucune donnée envoyée. */
-export const PS = (lang: string, wav?: string) => `
+/** Reconnaissance vocale intégrée à Windows : gratuite, hors ligne. Elle lit un enregistrement, elle n'écoute plus le micro elle-même. */
+const PS = (lang: string, wav: string) => `
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
 function Say($t,$x){[Console]::Out.WriteLine((ConvertTo-Json -Compress @{type=$t;text=[string]$x}));[Console]::Out.Flush()}
@@ -15,23 +14,20 @@ if(-not $r){$r=$all|Where-Object{$_.Culture.TwoLetterISOLanguageName -eq '${lang
 if(-not $r){Say 'error' 'nolang';exit 2}
 $e=New-Object System.Speech.Recognition.SpeechRecognitionEngine($r)
 $e.LoadGrammar((New-Object System.Speech.Recognition.DictationGrammar))
-${wav ? `$e.SetInputToWaveFile('${wav.replace(/'/g, "''")}')` : `try{$e.SetInputToDefaultAudioDevice()}catch{Say 'error' 'nomic';exit 3}`}
-$e.EndSilenceTimeout=[TimeSpan]::FromMilliseconds(700)
-Say 'ready' $r.Culture.Name
-while($true){$x=$e.Recognize([TimeSpan]::FromSeconds(${wav ? 10 : 30}));if($x -and $x.Text){Say 'final' $x.Text}elseif(${wav ? '$true' : '$false'}){break}}
+$e.SetInputToWaveFile('${wav.replace(/'/g, "''")}')
+$n=0
+while($n -lt 3){$x=$e.Recognize([TimeSpan]::FromSeconds(20));if($x -and $x.Text){$n=0;Say 'final' $x.Text}else{$n++;if($e.AudioState -eq 'Stopped'){break}}}
 }catch{Say 'error' $_.Exception.Message;exit 1}`;
-
-export class Voice {
-  private p?: ChildProcess;
-  constructor(private emit: (e: Events['voice']) => void) {}
-  start(lang: string, wav?: string) {
-    if (!isWin) throw new StudioError('voice', 'La dictée intégrée fonctionne uniquement sous Windows.', 'Choisissez « Transcription par API » dans les réglages.');
-    this.stop();
-    const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(PS(lang === 'en-US' ? 'en-US' : 'fr-FR', wav), 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    this.p = p; let buf = ''; p.stdout!.setEncoding('utf8');
-    p.stdout!.on('data', (d: string) => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0;) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) try { const j = JSON.parse(l); this.emit(j.type === 'error' ? { type: 'error', text: ({ nolang: 'La reconnaissance vocale de cette langue n’est pas installée. Ouvrez Paramètres Windows › Heure et langue › Voix, puis ajoutez la langue.', nomic: 'Aucun microphone détecté, ou accès refusé par Windows.' } as any)[j.text] ?? j.text } : j); } catch { /* ligne étrangère */ } } });
-    p.on('error', () => this.emit({ type: 'error', text: 'La reconnaissance vocale de Windows n’a pas pu démarrer.' }));
-    p.on('exit', () => { if (this.p === p) this.p = undefined; this.emit({ type: 'end' }); });
-  }
-  stop() { const p = this.p; this.p = undefined; p?.kill(); }
+const run = (script: string, signal?: AbortSignal) => new Promise<string>((res, rej) => {
+  const p = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], signal });
+  let out = ''; p.stdout!.setEncoding('utf8').on('data', d => { out += d; }); p.on('error', () => rej(signal?.aborted ? new StudioError('aborted', 'Transcription annulée.') : new StudioError('voice', 'La reconnaissance vocale de Windows n’a pas pu démarrer.'))); p.on('close', () => res(out));
+});
+export async function windowsTranscribe(wav: string, lang: string, signal?: AbortSignal): Promise<string> {
+  if (!isWin) throw new StudioError('voice', 'Ce moteur fonctionne uniquement sous Windows.');
+  const out = await run(PS(lang === 'en-US' ? 'en-US' : 'fr-FR', wav), signal), l = out.split(/\r?\n/).flatMap(x => { try { return x.trim() ? [JSON.parse(x)] : []; } catch { return []; } }), e = l.find(x => x.type === 'error');
+  if (e) throw new StudioError(e.text === 'nolang' ? 'nolang' : 'voice', e.text === 'nolang' ? `Windows ne sait pas reconnaître ${lang === 'en-US' ? 'l’anglais' : 'le français'} sur cet ordinateur.` : `La reconnaissance vocale de Windows a échoué : ${e.text}`, 'Choisissez la transcription « Sur cet ordinateur » dans Réglages › Voix.');
+  return l.filter(x => x.type === 'final').map(x => x.text).join(' ');
 }
+let langs: Promise<string[]> | undefined;
+/** Langues que Windows sait reconnaître, par exemple « fr » et « en ». */
+export const windowsLangs = () => (langs ??= isWin ? run('Add-Type -AssemblyName System.Speech;[System.Speech.Recognition.SpeechRecognitionEngine]::InstalledRecognizers()|ForEach-Object{$_.Culture.TwoLetterISOLanguageName}').then(o => [...new Set(o.split(/\s+/).filter(x => /^[a-z]{2}$/.test(x)))], () => []) : Promise.resolve([]));

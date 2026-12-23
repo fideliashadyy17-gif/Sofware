@@ -15,3 +15,8 @@ export function PdfView({ data }: { data: string }) {
   }, [data]);
   return err ? <Empty title="PDF illisible">{err}</Empty> : <div className="pdf" ref={box} />;
 }
+/** Pages d'un PDF scanné, en images. */
+export async function pdfImages(data: string, max: number) {
+  const task = pdfjs.getDocument({ data: Uint8Array.from(atob(data), c => c.charCodeAt(0)), isEvalSupported: false } as any), d = await task.promise, pages: string[] = [];
+  try { for (let i = 1; i <= Math.min(max, d.numPages); i++) { const p = await d.getPage(i), v = p.getViewport({ scale: 1 }), w = p.getViewport({ scale: 1500 / Math.max(v.width, v.height) }), c = document.createElement('canvas'); c.width = Math.floor(w.width); c.height = Math.floor(w.height); await p.render({ canvas: c, viewport: w } as any).promise; pages.push(c.toDataURL('image/jpeg', 0.85).split(',')[1]); } return { pages, total: d.numPages }; } finally { void task.destroy(); }
+}

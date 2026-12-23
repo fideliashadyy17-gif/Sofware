@@ -4,6 +4,7 @@ import type { Grant, JournalEntry, Provider, ThemeId } from '../shared/types';
 import { serviceOf } from '../shared/services';
 import { call } from './bridge';
 import { AccessChoice } from './control';
+import { Engines, MicTest } from './audio-ui';
 import { AddKey } from './keys';
 import { attempt, fail, get, installUpdate, refresh, saveSettings, set, toast, useApp, type SettingsTab } from './store';
 import { Button, count, Empty, Field, Logo, Modal, money, Segmented, Sure, Toggle } from './ui';
@@ -76,9 +77,9 @@ function Access() {
     <h3>Journal des actions</h3><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Filtrer le journal" aria-label="Filtrer le journal" />{l && !l.length && <Empty title="Rien à afficher" />}<ul className="journal">{l?.map((e, i) => <li key={i} className={e.result}><time>{new Date(e.ts).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</time><span>{e.text}</span>{e.result === 'denied' ? <em>refusé</em> : e.result === 'error' ? <em>échec</em> : null}</li>)}</ul></>;
 }
 function Voice() {
-  const { settings, providers } = useApp(), v = settings.voice, sv = (x: Partial<typeof v>) => void saveSettings({ voice: { ...v, ...x } });
-  return <><h3>Dictée</h3><Segmented label="Langue" value={v.lang} onChange={lang => sv({ lang })} options={[{ id: 'fr-FR', label: 'Français' }, { id: 'en-US', label: 'Anglais' }]} /><Segmented label="Moteur" value={v.engine} onChange={engine => sv({ engine })} options={[{ id: 'windows', label: 'Windows (gratuit, hors ligne)' }, { id: 'api', label: 'Transcription par API' }]} />
-    {v.engine === 'windows' ? <p className="sub">La reconnaissance vocale de la langue doit être installée dans Paramètres Windows › Heure et langue › Voix.</p> : <><p className="sub">Plus précis. L’enregistrement est envoyé au service choisi, qui peut le facturer. Le service doit proposer la transcription (OpenAI par exemple).</p><Field label="Service"><select value={v.providerId ?? ''} onChange={e => sv({ providerId: e.target.value || undefined })}><option value="">Choisir</option>{providers.filter(p => p.hasKey && p.kind === 'openai').map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Saved label="Modèle de transcription" value={v.model} onSave={model => sv({ model: model.trim() || 'whisper-1' })} /></>}
+  const { settings, providers } = useApp(), v = settings.voice, sv = (x: Partial<typeof v>) => void saveSettings({ voice: { ...v, ...x } }), api = providers.filter(p => p.hasKey && p.kind === 'openai');
+  return <><h3>Votre micro</h3><MicTest /><h3>Langue de la dictée</h3><Segmented label="Langue" value={v.lang} onChange={lang => sv({ lang })} options={[{ id: 'fr-FR', label: 'Français' }, { id: 'en-US', label: 'Anglais' }]} />
+    <h3>Transcription</h3><Engines />{!!api.length && <details className="adv"><summary>Utiliser un autre service ou un autre modèle</summary><Field label="Service"><select value={v.engine === 'api' ? v.providerId ?? '' : ''} onChange={e => sv(e.target.value ? { engine: 'api', providerId: e.target.value, chosen: true } : { providerId: undefined })}><option value="">Choisir</option>{api.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field><Saved label="Modèle de transcription" value={v.model} onSave={model => sv({ model: model.trim() || 'whisper-1' })} /></details>}
     <h3>Commandes reconnues</h3><p className="sub">Dites la phrase seule : « Envoyer », « Pause », « Continuer », « Arrêter », « Effacer », « Nouvelle discussion », « Affiche l’aperçu », « Ouvre le terminal », « Montre les fichiers ».</p></>;
 }
 const SHORT = [['Ctrl N', 'Nouvelle discussion'], ['Ctrl K', 'Rechercher et agir'], ['Ctrl 1 à 6', 'Onglets du panneau'], ['Ctrl B', 'Afficher ou masquer les discussions'], ['Ctrl J', 'Afficher ou masquer le panneau'], ['Ctrl .', 'Arrêter la tâche'], ['Ctrl Maj P', 'Pause ou continuer'], ['Ctrl Maj D', 'Dicter'], ['Ctrl S', 'Enregistrer le fichier ouvert'], ['Ctrl ,', 'Réglages']];

@@ -1,3 +1,5 @@
+import type { CaptureSource } from '../shared/types';
+
 /** Ce que la plateforme (Electron ou banc d'essai) fournit au noyau. */
 export interface PageReport { url: string; title: string; text: string; errors: string[]; overflowX: boolean; screenshot?: string }
 
@@ -17,6 +19,14 @@ export interface Host {
   pickFolder(): Promise<string | null>;
   pickFiles(): Promise<string[]>;
   saveAs(name: string): Promise<string | null>;
+  /** Moteurs de transcription embarqués, du plus rapide au plus compatible. */
+  whisper?: string[];
+  /** Ce que Windows autorise pour le micro ou la caméra. */
+  mediaStatus(kind: 'microphone' | 'camera'): string;
+  openMediaSettings(kind: 'microphone' | 'camera' | 'sound'): Promise<void>;
+  /** Écrans et fenêtres ouvertes. Appelé seulement après un clic de l'utilisateur, jamais par l'agent. */
+  captureSources(): Promise<CaptureSource[]>;
+  capture(id: string): Promise<Buffer>;
   documentsDir: string;
   version: string;
 }

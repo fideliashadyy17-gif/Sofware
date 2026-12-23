@@ -8,6 +8,8 @@ export interface ModelInfo {
   inPrice?: number;
   outPrice?: number;
   context?: number;
+  /** Le service annonce que ce modèle comprend l'audio. */
+  audio?: boolean;
 }
 
 export interface Provider {
@@ -40,7 +42,8 @@ export interface Settings {
   team: boolean;
   maxSteps: number;
   budget: { taskUsd: number; monthUsd: number; taskTokens: number };
-  voice: { engine: 'windows' | 'api'; lang: 'fr-FR' | 'en-US'; providerId?: string; model: string };
+  /** `chosen` : l'utilisateur a choisi lui-même son moteur. `mic` : micro préféré. */
+  voice: { engine: 'windows' | 'api' | 'local'; lang: 'fr-FR' | 'en-US'; providerId?: string; model: string; localModel?: 'base' | 'small'; mic?: string; chosen?: boolean };
   onboarded: boolean;
 }
 
@@ -62,6 +65,10 @@ export interface Attachment {
   mime: string;
   /** base64 pour une image, texte extrait pour un document. */
   data: string;
+  /** Origine, pour l'icône et l'aperçu. */
+  from?: 'folder' | 'audio' | 'screen' | 'camera';
+  /** PDF sans texte : ses pages sont des images. */
+  scanned?: boolean;
 }
 
 export interface Usage { input: number; output: number; cost: number; /** Jetons dont le prix est inconnu. */ unpriced: number }
@@ -187,6 +194,19 @@ export interface DocVersion { n: number; ts: number; note: string; files: string
 export interface DocMeta { id: string; projectId: string; sessionId?: string; title: string; kind: DocKind; lang: 'fr' | 'en'; createdAt: number; updatedAt: number; versions: DocVersion[]; dirty: boolean }
 export interface DocDiff { sectionId: string; title: string; status: 'same' | 'added' | 'removed' | 'changed'; parts: { text: string; op: 'same' | 'add' | 'del' }[] }
 
+/** Ce qui est disponible pour transcrire la voix. */
+export interface SpeechState {
+  /** Le moteur choisi peut servir tout de suite. */
+  ready: boolean;
+  /** Le moteur local est présent dans l'installation. */
+  local: boolean;
+  models: { id: 'base' | 'small'; installed: boolean }[];
+  windows: string[];
+  services: { providerId: string; name: string; model: string; how: 'file' | 'chat' }[];
+  downloading?: { id: 'base' | 'small'; done: number };
+}
+export interface CaptureSource { id: string; name: string; kind: 'screen' | 'window'; thumb: string }
+
 /** Événements poussés vers l'interface. */
 export interface Events {
   item: { sessionId: string; item: Item };
@@ -210,7 +230,7 @@ export interface Events {
   term: { id: string; data: string };
   termExit: { id: string };
   mcp: McpState;
-  voice: { type: 'ready' | 'partial' | 'final' | 'error' | 'end'; text?: string };
+  speech: { type: 'download' | 'installed' | 'stopped'; id: 'base' | 'small'; done?: number };
   update: UpdateState;
   command: { name: string };
 }

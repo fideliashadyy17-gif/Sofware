@@ -5,6 +5,8 @@ import path from 'node:path';
 import type { Host } from '../core/host';
 import { OVERFLOW_JS } from '../main/overflow';
 
+/** Faux écran, pour les essais. */
+const SCREEN = (t: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 800"><rect width="1280" height="800" fill="#dfe6e2"/><rect x="120" y="90" width="760" height="520" rx="10" fill="#fff"/><rect x="120" y="90" width="760" height="44" rx="10" fill="#48605a"/><text x="150" y="119" font-family="sans-serif" font-size="20" fill="#fff">${t}</text><text x="160" y="220" font-family="sans-serif" font-size="34" fill="#24302c">Notes de la classe de 3e</text><rect x="160" y="260" width="600" height="14" fill="#cfd8d4"/><rect x="160" y="296" width="520" height="14" fill="#cfd8d4"/></svg>`;
 let b: Promise<any> | undefined;
 export const browser = () => (b ??= (async () => {
   if (process.platform === 'win32') return (await import('puppeteer-core')).default.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: true, args: ['--no-sandbox'] });
@@ -41,6 +43,9 @@ export function chromiumHost(documentsDir: string, over: Partial<Host> = {}): Ho
     async openPath(p) { opened.push(p); }, async openExternal(u) { opened.push(u); }, showInFolder(p) { opened.push(p); },
     async trash(p) { trashed.push(p); await fs.rm(p, { recursive: true }); },
     pickFolder: async () => path.join(documentsDir, 'Choisi'), pickFiles: async () => [], saveAs: async n => path.join(documentsDir, n),
+    whisper: process.env.WHISPER_EXE ? [process.env.WHISPER_EXE] : [], mediaStatus: () => 'granted', openMediaSettings: async k => { opened.push('ms-settings:' + k); },
+    captureSources: async () => ['Écran entier', 'Bloc-notes', 'Navigateur'].map((name, i) => ({ id: `${i ? 'window' : 'screen'}:${i}`, name, kind: i ? 'window' as const : 'screen' as const, thumb: 'data:image/svg+xml,' + encodeURIComponent(SCREEN(name)) })),
+    async capture(id) { return this.svgToPng(SCREEN(id), 1280, 800); },
     ...over,
   };
 }
