@@ -29,6 +29,12 @@ export const howOf = (p: P): 'file' | 'chat' => HEARS[idOf(p) ?? '']?.how ?? 'fi
 export const modelHears = (p: P | undefined, m: ModelInfo | undefined) => !!m && (m.audio === true || (!!p && idOf(p) === 'gemini' && /^gemini-/.test(m.id)));
 
 export const RATE = 16000;
+/** Temps accordé à une transcription, en secondes : 2 minutes par tranche de 30 secondes de son. */
+export const patience = (audio: number) => Math.max(1, Math.ceil(audio / 30)) * 120;
+/** Partie du calcul à faire (1500 : 30 secondes). Un ordinateur lent n'a pas à calculer 30 secondes pour une phrase courte. */
+export const span = (audio: number, slow: boolean) => { const n = Math.ceil((audio * 50 + 128) / 64) * 64; return slow && n < 1400 ? Math.max(768, n) : 1500; };
+/** Fils de calcul : tous les cœurs sauf un, sans jamais saturer un petit processeur. */
+export const threads = (n: number) => Math.min(8, Math.max(Math.min(2, n), Math.round(n * 0.75)));
 /** Fichier WAV mono 16 bits, lisible par tous les moteurs. */
 export function wav(pcm: Int16Array, rate = RATE): Uint8Array<ArrayBuffer> {
   const b = new ArrayBuffer(44 + pcm.length * 2), v = new DataView(b), s = (o: number, t: string) => { for (let i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); };

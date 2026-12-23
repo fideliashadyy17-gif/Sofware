@@ -46,7 +46,7 @@ export function chromiumHost(documentsDir: string, over: Partial<Host> = {}): Ho
     async openPath(p) { opened.push(p); }, async openExternal(u) { opened.push(u); }, showInFolder(p) { opened.push(p); },
     async trash(p) { trashed.push(p); await fs.rm(p, { recursive: true }); },
     pickFolder: async () => path.join(documentsDir, 'Choisi'), pickFiles: async f => (f && saved ? [saved] : []), saveAs: async n => (saved = path.join(documentsDir, n)),
-    whisper: process.env.WHISPER_EXE ? [process.env.WHISPER_EXE] : [], mediaStatus: () => 'granted', openMediaSettings: async k => { opened.push('ms-settings:' + k); },
+    whisper: (process.env.WHISPER_EXE ?? '').split(path.delimiter).filter(Boolean), mediaStatus: () => 'granted', openMediaSettings: async k => { opened.push('ms-settings:' + k); },
     captureSources: async () => ['Écran entier', 'Bloc-notes', 'Navigateur'].map((name, i) => ({ id: `${i ? 'window' : 'screen'}:${i}`, name, kind: i ? 'window' as const : 'screen' as const, thumb: 'data:image/svg+xml,' + encodeURIComponent(SCREEN(name)) })),
     async capture(id) { return this.svgToPng(SCREEN(id), 1280, 800); },
     ...over,

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { Access, AccessMode, Attachment, BackupInfo, ConnectorState, Goto, Item, McpServer, McpState, PauseState, PermissionRequest, PlanTask, Project, Provider, Question, SessionMeta, Settings, UpdateState, Usage } from '../shared/types';
 import { ApiError, call, MINI, onEvent } from './bridge';
 
+export type SpeechError = { message: string; hint?: string; code?: string };
 export type Tab = 'plan' | 'files' | 'preview' | 'docs' | 'terminal' | 'history' | 'bank';
 export type SettingsTab = 'models' | 'connectors' | 'look' | 'budget' | 'access' | 'voice' | 'comfort' | 'data';
 export interface Toast { id: number; level: 'info' | 'error' | 'ok'; text: string; hint?: string; url?: string; act?: { label: string; run: () => void } }
@@ -16,12 +17,12 @@ export interface State {
   tab: Tab; panel: boolean; sidebar: boolean; settingsTab: SettingsTab | null; palette: boolean; projectDialog: 'new' | 'edit' | null; docId: string | null; file: string | null;
   filesTick: number; docsTick: number; bankTick: number; backup: BackupInfo | null; changesTick: number; procs: Record<string, ProcView>; toasts: Toast[]; update: UpdateState;
   draft: string; attachments: Attachment[]; dirtyFile: boolean;
-  dictation: { phase: 'starting' | 'on' | 'finishing'; pending: number; silent: boolean; device: string } | null; audio: { state: 'record' | 'reading'; name: string } | { state: 'review'; name: string; pcm: Int16Array } | null; speechSetup: boolean; speechDl: { id: 'base' | 'small'; done: number } | null; speechTick: number;
+  dictation: { phase: 'starting' | 'on' | 'finishing'; pending: number; silent: boolean; device: string; failed?: boolean } | null; /** Transcription en cours : secondes écoulées, estimées, maximum. */ speechWork: { s: number; of?: number; max: number } | null; audio: { state: 'record' | 'reading'; name: string } | { state: 'review'; name: string; pcm: Int16Array; /** Dictée gardée : le texte ira dans la zone de saisie. */ dictated?: boolean; error?: SpeechError } | null; speechSetup: boolean; speechDl: { id: 'base' | 'small'; done: number } | null; speechTick: number;
   action: { kind: 'exam' | 'site' | 'audio' } | { kind: 'pdf'; name: string; atts?: Attachment[] } | null; preview: Attachment | null; capture: 'screen' | 'camera' | null; reading: string | null;
 }
 export const useApp = create<State>(() => ({
   ready: false, version: '', windows: true, encryption: true, settings: null as any, providers: [], projects: [], sessions: [], connectors: [], mcp: [], mcpStates: {}, projectId: '', sessionId: null, items: [], plan: [], usage: zero, run: zero,
-  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, bankTick: 0, backup: null, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, action: null, preview: null, capture: null, reading: null,
+  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, bankTick: 0, backup: null, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, speechWork: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, action: null, preview: null, capture: null, reading: null,
 }));
 export const set = useApp.setState, get = useApp.getState;
 
@@ -99,7 +100,7 @@ function listen() {
     switch (k) {
       case 'item': { if (!here) return; buf.delete(d.item.id); const i = s.items.findIndex(x => x.id === d.item.id); set({ items: i < 0 ? [...s.items, d.item] : s.items.map((x, j) => (j === i ? d.item : x)) }); break; }
       case 'delta': if (here) { buf.set(d.itemId, (buf.get(d.itemId) ?? '') + d.text); timer ??= setTimeout(flush, 45); } break;
-      case 'speech': set(d.type === 'download' ? { speechDl: { id: d.id, done: d.done } } : { speechDl: null, speechTick: s.speechTick + 1 }); break;
+      case 'speech': if (d.type === 'work') { set({ speechWork: { s: d.s, of: d.of, max: d.max } }); break; } if (d.type === 'worked') { set({ speechWork: null, speechTick: s.speechTick + 1 }); break; } set(d.type === 'download' ? { speechDl: { id: d.id, done: d.done } } : { speechDl: null, speechTick: s.speechTick + 1 }); break;
       case 'session': set({ sessions: [d, ...s.sessions.filter(x => x.id !== d.id)].sort((a, b) => b.updatedAt - a.updatedAt) }); break;
       case 'plan': if (here) set({ plan: d.plan, ...(d.plan.length && !s.plan.length && !s.panel && !MINI ? { panel: true, tab: 'plan' as Tab } : {}) }); break;
       case 'usage': if (here) set({ usage: d.usage, run: d.run }); break;

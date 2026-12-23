@@ -218,6 +218,8 @@ export interface SpeechState {
   ready: boolean;
   /** Le moteur local est présent dans l'installation. */
   local: boolean;
+  /** Dernière transcription faite sur cet ordinateur, pour comprendre une lenteur. */
+  last?: { engine: string; model: 'base' | 'small'; audio: number; took: number };
   models: { id: 'base' | 'small'; installed: boolean }[];
   windows: string[];
   services: { providerId: string; name: string; model: string; how: 'file' | 'chat' }[];
@@ -253,7 +255,8 @@ export interface Events {
   term: { id: string; data: string };
   termExit: { id: string };
   mcp: McpState;
-  speech: { type: 'download' | 'installed' | 'stopped'; id: 'base' | 'small'; done?: number };
+  /** « work » : transcription en cours, `s` secondes écoulées sur `of` estimées, `max` au plus. */
+  speech: { type: 'download' | 'installed' | 'stopped'; id: 'base' | 'small'; done?: number } | { type: 'work'; s: number; of?: number; max: number } | { type: 'worked' };
   update: UpdateState;
   /** Demande adressée à la fenêtre principale (« open ») ou à la mini-fenêtre qui réapparaît (« shown »). */
   command: { name: 'shown' } | ({ name: 'open' } & Goto);

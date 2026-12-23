@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { howOf, LOCAL, LOCAL_URL, listener, type LocalModel } from '../shared/speech';
+import { howOf, LOCAL, LOCAL_URL, listener, patience, span, threads, type LocalModel } from '../shared/speech';
 import type { Events, Provider, Settings, SpeechState } from '../shared/types';
 import type { Host } from './host';
 import { httpError } from './providers';
@@ -20,7 +20,9 @@ export const cleanSpeech = (t: string) => t.split(/\r?\n/).map(l => l.trim()).fi
 export class Speech {
   /** Adresse des modèles, remplacée dans les essais. */
   base = LOCAL_URL;
-  private dl?: { id: LocalModel; done: number; ac: AbortController }; private jobs = new Set<AbortController>(); private exe = 0;
+  private dl?: { id: LocalModel; done: number; ac: AbortController }; private jobs = new Set<AbortController>(); private last: SpeechState['last']; private est?: number; private key = '';
+  /** Moteur qui convient à ce processeur, et temps mesuré pour 30 secondes de son. Gardé d'une fois à l'autre. */
+  private pace?: { cpu: string; engine?: string; ms: Record<string, number> };
   constructor(readonly dir: string, private host: Host, private emit: (e: Events['speech']) => void, private o: { settings: () => Settings; providers: () => Provider[]; key: (id: string) => string | undefined }) {}
   private file = (id: LocalModel) => path.join(this.dir, LOCAL[id].file);
   private has = async (id: LocalModel) => (await fs.stat(this.file(id)).catch(() => undefined))?.size === LOCAL[id].size;
@@ -30,7 +32,7 @@ export class Speech {
     const v = this.o.settings().voice, models = await Promise.all((Object.keys(LOCAL) as LocalModel[]).map(async id => ({ id, installed: await this.has(id) }))), windows = await windowsLangs(), services = this.o.providers().flatMap(p => listener(p) ?? []), local = !!this.exes().length;
     const lang = v.lang.slice(0, 2), prov = this.o.providers().find(p => p.id === v.providerId && p.hasKey);
     const ready = v.engine === 'local' ? local && models.some(m => m.installed) : v.engine === 'api' ? !!prov : windows.includes(lang) && !!v.chosen;
-    return { ready, local, models, windows, services, downloading: this.dl && { id: this.dl.id, done: this.dl.done } };
+    return { ready, local, models, windows, services, last: this.last, downloading: this.dl && { id: this.dl.id, done: this.dl.done } };
   }
 
   // ── Modèles locaux ──
@@ -59,22 +61,40 @@ export class Speech {
 
   // ── Transcription ──
   cancel() { for (const a of this.jobs) a.abort(); }
-  /** `lang` : « fr-FR », « en-US » ou « auto ». Le son est un WAV mono 16 kHz. */
+  /** Temps maximum, remplacé dans les essais. */
+  patience = patience;
+  /** `lang` : « fr-FR », « en-US » ou « auto ». Le son est un WAV mono 16 kHz. Répond toujours : texte, erreur ou délai dépassé. */
   async transcribe(base64: string, lang: string): Promise<string> {
-    const b = Buffer.from(base64, 'base64'), v = this.o.settings().voice, ac = new AbortController(); if (b.length < 3200 || b.toString('latin1', 0, 4) !== 'RIFF') return ''; this.jobs.add(ac);
+    const b = Buffer.from(base64, 'base64'), ac = new AbortController(), audio = (b.length - 44) / 32000; if (b.length < 3200 || b.toString('latin1', 0, 4) !== 'RIFF') return ''; this.jobs.add(ac);
+    const t0 = Date.now(), max = this.patience(audio), tell = () => this.emit({ type: 'work', s: (Date.now() - t0) / 1000, of: this.est, max }); this.est = undefined; this.key = ''; let tick: NodeJS.Timeout | undefined, end: NodeJS.Timeout | undefined;
     try {
-      if (v.engine === 'api') return cleanSpeech(await this.remote(b, lang, ac.signal));
-      const tmp = path.join(this.dir, `son-${uid()}.wav`); await fs.mkdir(this.dir, { recursive: true }); await fs.writeFile(tmp, b);
-      try { return cleanSpeech(v.engine === 'windows' ? await windowsTranscribe(tmp, lang === 'auto' ? v.lang : lang, ac.signal) : await this.local(path.basename(tmp), lang, ac.signal)); } finally { await fs.rm(tmp, { force: true }).catch(() => {}); }
-    } finally { this.jobs.delete(ac); }
+      tell(); tick = setInterval(tell, 500);
+      // Le délai ne dépend pas du moteur : même un programme qui refuse de s'arrêter ne bloque plus l'écran.
+      return await Promise.race([this.hear(b, audio, lang, ac), new Promise<never>((_, rej) => { ac.signal.addEventListener('abort', () => setTimeout(() => rej(new StudioError('aborted', 'Transcription annulée.')), 1500)); end = setTimeout(() => { rej(this.slow(max)); ac.abort(); }, max * 1000); })]);
+    } finally { clearInterval(tick); clearTimeout(end); this.jobs.delete(ac); if (!this.jobs.size) this.emit({ type: 'worked' }); }
   }
-  private async local(wav: string, lang: string, signal: AbortSignal): Promise<string> {
+  private slow(max: number) {
+    // Ordinateur trop lent : le prochain essai fera moins de calculs.
+    if (this.pace && this.key) this.pace.ms[this.key] ??= max * 1000;
+    const v = this.o.settings().voice, t = max < 120 ? `${Math.round(max)} secondes` : `${Math.round(max / 60)} minutes`;
+    return new StudioError('speech_slow', `La transcription n’est pas terminée après ${t}.`, v.engine === 'local' ? ((v.localModel ?? 'small') === 'small' ? 'Votre enregistrement est gardé. Fermez les logiciels ouverts et réessayez, ou passez à la version « Légère », bien plus rapide.' : 'Votre enregistrement est gardé. Fermez les logiciels ouverts et réessayez, ou choisissez un service en ligne.') : 'Votre enregistrement est gardé. Réessayez.');
+  }
+  private async hear(b: Buffer, audio: number, lang: string, ac: AbortController): Promise<string> {
+    const v = this.o.settings().voice;
+    if (v.engine === 'api') return cleanSpeech(await this.remote(b, lang, ac.signal));
+    const tmp = path.join(this.dir, `son-${uid()}.wav`); await fs.mkdir(this.dir, { recursive: true }); await fs.writeFile(tmp, b);
+    try { return cleanSpeech(v.engine === 'windows' ? await windowsTranscribe(tmp, lang === 'auto' ? v.lang : lang, ac.signal) : await this.local(path.basename(tmp), audio, lang, ac.signal)); } finally { await fs.rm(tmp, { force: true, maxRetries: 3 }).catch(() => {}); }
+  }
+  private async local(wav: string, audio: number, lang: string, signal: AbortSignal): Promise<string> {
     const list = this.exes(); if (!list.length) throw new StudioError('speech', 'Le moteur de transcription est absent de cette installation.', 'Réinstallez Agent Studio, ou choisissez un service en ligne dans Réglages › Voix.');
     const want = this.o.settings().voice.localModel ?? 'small', id = (await this.has(want)) ? want : (['small', 'base'] as const).find(x => existsSync(this.file(x))); if (!id || !(await this.has(id))) throw new StudioError('speech_setup', 'Aucun modèle de transcription n’est installé.', 'Installez-le dans Réglages › Voix.');
     // Noms relatifs au dossier : un compte Windows avec des accents ne gêne pas le moteur.
-    for (; this.exe < list.length; this.exe++) {
-      const r = await new Promise<{ code: number | null; out: string; sig: string | null }>((res, rej) => { const p = spawn(list[this.exe], ['-m', LOCAL[id].file, '-f', wav, '-l', lang === 'auto' ? 'auto' : lang.slice(0, 2), '-nt', '-np', '-sns', '-t', String(Math.min(8, Math.max(2, Math.round(os.availableParallelism() * 0.6))))], { cwd: this.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], signal }); let out = ''; p.stdout!.setEncoding('utf8').on('data', d => { out += d; }); p.on('error', e => rej(signal.aborted ? new StudioError('aborted', 'Transcription annulée.') : new StudioError('speech', 'Le moteur de transcription n’a pas pu démarrer.', e.message))); p.on('close', (code, sig) => res({ code, out, sig })); });
-      if (r.code === 0) return r.out; if ((ILLEGAL.includes((r.code ?? 0) >>> 0) || r.sig === 'SIGILL') && this.exe < list.length - 1) continue;
+    const name = (f: string) => path.basename(path.dirname(f)), memo = path.join(this.dir, 'moteur.json'), cpu = os.cpus()[0]?.model ?? ''; this.pace ??= JSON.parse(await fs.readFile(memo, 'utf8').catch(() => 'null')) ?? undefined; if (this.pace?.cpu !== cpu || !this.pace.ms) this.pace = { cpu, ms: {} };
+    const pace = this.pace;
+    for (let i = Math.max(0, list.findIndex(f => name(f) === pace.engine)); i < list.length; i++) {
+      const engine = name(list[i]), key = `${engine} ${id}`, ctx = span(audio, engine === 'compatible' || (pace.ms[key] ?? 0) > 40_000), t0 = Date.now(); this.key = key; this.est = pace.ms[key] && Math.max(1, (pace.ms[key] * ctx) / 1.5e6);
+      const r = await new Promise<{ code: number | null; out: string; sig: string | null }>((res, rej) => { const p = spawn(list[i], ['-m', LOCAL[id].file, '-f', wav, '-l', lang === 'auto' ? 'auto' : lang.slice(0, 2), '-nt', '-np', '-sns', ...(ctx < 1500 ? ['-ac', String(ctx)] : []), '-t', String(threads(os.availableParallelism()))], { cwd: this.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], signal, killSignal: 'SIGKILL' }); let out = ''; p.stdout!.setEncoding('utf8').on('data', d => { out += d; }); p.on('error', e => rej(signal.aborted ? new StudioError('aborted', 'Transcription annulée.') : new StudioError('speech', 'Le moteur de transcription n’a pas pu démarrer.', e.message))); p.on('close', (code, sig) => res({ code, out, sig })); });
+      if (r.code === 0) { const took = Date.now() - t0; pace.engine = engine; if (audio < 30) pace.ms[key] = Math.round((took * 1500) / ctx); this.last = { engine, model: id, audio, took: took / 1000 }; await fs.writeFile(memo, JSON.stringify(pace)).catch(() => {}); return r.out; } if ((ILLEGAL.includes((r.code ?? 0) >>> 0) || r.sig === 'SIGILL') && i < list.length - 1) continue;
       throw new StudioError('speech', 'La transcription a échoué sur cet ordinateur.', `Code ${r.code ?? r.sig}. Fermez des logiciels pour libérer de la mémoire, ou essayez la version « Légère ».`);
     }
     throw new StudioError('speech', 'Le moteur de transcription ne fonctionne pas sur ce processeur.', 'Choisissez un service en ligne dans Réglages › Voix.');

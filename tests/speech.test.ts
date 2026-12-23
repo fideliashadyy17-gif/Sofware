@@ -6,7 +6,7 @@ import path from 'node:path';
 import { afterEach, expect, test } from 'vitest';
 import { officeText } from '../src/core/office';
 import { cleanSpeech } from '../src/core/speech';
-import { listener, LOCAL, modelHears, Phrases, pieces, RATE, wav } from '../src/shared/speech';
+import { listener, LOCAL, modelHears, patience, Phrases, pieces, RATE, span, threads, wav } from '../src/shared/speech';
 import { lab } from './util';
 
 const prov = (o: any) => ({ id: 'x', name: 'X', kind: 'openai', baseUrl: 'https://x.test/v1', models: [], hasKey: true, ...o }) as any;
@@ -36,6 +36,13 @@ test('transcription par un service : langue transmise, erreur expliquée, son ef
   await l.api['settings.set']({ voice: { engine: 'api', lang: 'fr-FR', providerId: 'arena', model: 'mode-texte' } }); await expect(l.api['speech.transcribe'](b, 'fr-FR')).rejects.toMatchObject({ message: expect.stringContaining('n’a pas pu transcrire'), hint: expect.stringContaining('ne comprend pas l’audio') });
   await l.api['settings.set']({ voice: { engine: 'local', lang: 'fr-FR', model: 'whisper-1' } }); expect((await l.api['speech.state']()).ready).toBe(false); await expect(l.api['speech.transcribe'](b, 'fr-FR')).rejects.toBeTruthy();
   expect((await fs.readdir(path.join(l.dir, 'modeles-voix')).catch(() => [])).filter(f => f.endsWith('.wav'))).toEqual([]); await l.close();
+});
+test('transcription bloquée : délai maximum, message clair, puis nouvel essai', async () => {
+  expect(patience(5)).toBe(120); expect(patience(60)).toBe(240); expect(span(3, false)).toBe(1500); expect(span(3, true)).toBe(768); expect(span(15, true)).toBeGreaterThanOrEqual(15 * 50 + 128); expect(span(28, true)).toBe(1500); expect([1, 2, 4, 8, 16].map(threads)).toEqual([1, 2, 3, 6, 8]);
+  const l = await lab(() => ({ text: 'ok' }), undefined, { voice: { engine: 'api', lang: 'fr-FR', providerId: 'arena', model: 'whisper-1', chosen: true } }), b = Buffer.from(wav(pcm(() => 1, 1))).toString('base64'), real = l.host.fetch;
+  l.s.speech.patience = () => 1; (l.host as any).fetch = () => new Promise(() => {}); const t = Date.now(); await expect(l.api['speech.transcribe'](b, 'fr-FR')).rejects.toMatchObject({ code: 'speech_slow', message: expect.stringContaining('pas terminée après 1 secondes'), hint: expect.stringContaining('enregistrement est gardé') }); expect(Date.now() - t).toBeLessThan(5000);
+  expect(l.events.some(([k, d]) => k === 'speech' && d.type === 'work' && d.max === 1)).toBe(true); expect(l.events.filter(([k]) => k === 'speech').at(-1)![1].type).toBe('worked');
+  (l.host as any).fetch = real; expect(await l.api['speech.transcribe'](b, 'fr-FR')).toMatch(/examen/); await l.close();
 });
 test('modèle vocal : téléchargement repris après une coupure, empreinte contrôlée', async () => {
   const data = Buffer.alloc(3_000_000, 7), l = await lab(() => ({ text: 'ok' })); let n = 0; const ranges: any[] = [];

@@ -26,4 +26,8 @@ Toute fusion vers `main` publie aussitôt une version pour tous les utilisateurs
 
 ## Vérifier
 
-`npm ci --ignore-scripts`, `node scripts/build.mjs --harness`, `npx tsc --noEmit`, `npx vitest run`, `node scripts/ui-check.mjs captures`, puis `voice-check`, `attach-check`, `actions-check`, `mini-check` et `work-check` de la même façon, l'un après l'autre. Un envoi sur `arena/**` lance aussi l'essai de l'installateur sous Windows, avec un compte Windows neuf.
+`npm ci --ignore-scripts`, `node scripts/build.mjs --harness`, `npx tsc --noEmit`, `npx vitest run`, `node scripts/ui-check.mjs captures`, puis `voice-check`, `attach-check`, `actions-check`, `mini-check`, `work-check`, `menu-check` et `slow-check` de la même façon, l'un après l'autre. Un envoi sur `arena/**` lance aussi l'essai de l'installateur sous Windows, avec un compte Windows neuf.
+
+## Voix sur les ordinateurs lents
+
+`scripts/whisper.mjs` corrige deux défauts de whisper.cpp : calcul nombre par nombre sans AVX2, et fils qui tournent à vide quand le processeur est occupé. En changeant de version de whisper.cpp, garder ces corrections et relancer l'essai sur un seul cœur : `taskset -c 0 node scripts/voice-check.mjs captures`. Toute transcription a un délai maximum et garde l'enregistrement.
