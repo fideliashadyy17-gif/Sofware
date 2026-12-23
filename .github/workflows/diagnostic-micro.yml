@@ -1,0 +1,23 @@
+# Essai temporaire : reproduit les défauts du micro de la 1.1.0 avec un micro virtuel.
+name: Diagnostic micro
+on:
+  push:
+    branches: ['arena/**']
+    paths: ['scripts/diag-*.mjs', '.github/workflows/diagnostic-micro.yml']
+jobs:
+  micro:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts
+      - name: Langues et micro virtuel
+        shell: powershell
+        continue-on-error: true
+        run: |
+          Get-WindowsCapability -Online -Name 'Language.*fr-FR*' | Format-Table Name,State | Out-String | Write-Host
+          foreach($n in 'Language.Basic~~~fr-FR~0.0.1.0','Language.TextToSpeech~~~fr-FR~0.0.1.0','Language.Speech~~~fr-FR~0.0.1.0'){ $t=Get-Date; try{ Add-WindowsCapability -Online -Name $n | Out-Null; "$n ok $(((Get-Date)-$t).TotalSeconds)" }catch{ "$n $_" } }
+      - uses: LABSN/sound-ci-helpers@v1
+      - run: node scripts/diag-micro.mjs

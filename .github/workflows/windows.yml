@@ -3,7 +3,7 @@ name: Agent Studio
 on:
   push:
     branches: [main, 'arena/**']
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'scripts/diag-*.mjs', '.github/workflows/diagnostic-micro.yml']
 permissions:
   contents: read
 # Deux validations rapprochées passent l'une après l'autre : jamais deux fois le même numéro.
