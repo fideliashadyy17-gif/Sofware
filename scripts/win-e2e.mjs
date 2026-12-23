@@ -49,7 +49,7 @@ async function prepare(old) {
 }
 /** Compte Windows neuf : installation depuis zéro, aucun reste du premier utilisateur. */
 async function freshAccount(neu) {
-  const user = 'essai-neuf', pass = `Essai-${Date.now()}!x`, pub = 'C:\\Users\\Public\\essai-neuf', ps = s => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `$ErrorActionPreference='Stop'; ${s}`], { encoding: 'utf8', timeout: 240_000 });
+  const user = 'essai-neuf', pass = `Es${Date.now() % 1e7}!xZ`, pub = 'C:\\Users\\Public\\essai-neuf', ps = s => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', `$ErrorActionPreference='Stop'; ${s}`], { encoding: 'utf8', timeout: 240_000 });
   mkdirSync(pub, { recursive: true }); copyFileSync(neu.file, path.join(pub, 'installation.exe')); execFileSync('net', ['user', user, pass, '/add'], { stdio: 'ignore' });
   writeFileSync(path.join(pub, 'installer.ps1'), `$l=[Environment]::GetFolderPath('LocalApplicationData'); $a=[Environment]::GetFolderPath('ApplicationData'); $avant=Test-Path "$a\\Agent Studio"; $p=Start-Process '${pub}\\installation.exe' '/S' -PassThru -Wait; "$env:USERNAME|$l|$a|$avant|$($p.ExitCode)" | Set-Content -Encoding utf8 '${pub}\\etat.txt'\r\n`);
   writeFileSync(path.join(pub, 'ouvrir.ps1'), `$l=[Environment]::GetFolderPath('LocalApplicationData'); Start-Process "$l\\Programs\\Agent Studio\\Agent Studio.exe" '--remote-debugging-port=9222' -WorkingDirectory "$l"\r\n`);
