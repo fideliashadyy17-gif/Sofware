@@ -71,7 +71,7 @@ export function Attachments() {
 /** Tableur : une vraie grille, feuille par feuille, plutôt qu'un texte brut. */
 function Sheets({ text }: { text: string }) {
   const all = text.split('\n'), l = all.slice(0, 400);
-  return <div className="sheet"><table><tbody>{l.map((r, i) => /^— .* —$/.test(r) ? <tr key={i}><th colSpan={99}>{r.slice(2, -2)}</th></tr> : r && <tr key={i}>{r.split('\t').map((c, k) => <td key={k}>{c}</td>)}</tr>)}</tbody></table>{all.length > l.length && <p className="sub">{all.length - l.length} lignes de plus seront lues par l’agent.</p>}</div>;
+  return <div className="xls"><table><tbody>{l.map((r, i) => /^— .* —$/.test(r) ? <tr key={i}><th colSpan={99}>{r.slice(2, -2)}</th></tr> : r && <tr key={i}>{r.split('\t').map((c, k) => <td key={k}>{c}</td>)}</tr>)}</tbody></table>{all.length > l.length && <p className="sub">{all.length - l.length} lignes de plus seront lues par l’agent.</p>}</div>;
 }
 export function PreviewDialog() {
   const a = useApp(s => s.preview)!, pending = useApp(s => s.attachments.includes(a)), raw = pdfs.get(a), [tab, setT] = useState<'pages' | 'text'>(raw ? 'pages' : 'text'), close = () => set({ preview: null });
