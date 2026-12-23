@@ -82,7 +82,8 @@ jobs:
         shell: bash
         run: |
           set +e; NO_COLOR=1 npx vitest run > tests.log 2>&1; c=$?
-          echo "::notice title=tests::$(grep -E '✓|×|Tests |FAIL|Error:' tests.log | cut -c1-220 | sort -u | head -45 | tr '\n' '~' | sed 's/~/%0A/g')"; exit $c
+          echo "::notice title=tests::$(grep -E '✓|×|Tests |FAIL|Error:' tests.log | cut -c1-220 | sort -u | head -45 | tr '\n' '~' | sed 's/~/%0A/g')"
+          [ $c = 0 ] || echo "::notice title=causes::$(grep -E 'Error: |^ FAIL' tests.log | cut -c1-260 | head -30 | tr '\n' '~' | sed 's/~/%0A/g')"; exit $c
       - name: Installateur ${{ needs.version.outputs.numero }}
         env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }
         shell: bash
