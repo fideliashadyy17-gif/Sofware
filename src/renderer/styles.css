@@ -138,7 +138,7 @@ main{flex:1;min-height:0;display:flex}
 
 .dock{flex:none;max-width:800px;width:100%;margin:0 auto;padding:0 26px 16px;display:grid;gap:9px}.dock:empty{display:none}
 .composer{border:1px solid var(--line);background:var(--raise);border-radius:16px;padding:14px 14px 10px;box-shadow:0 2px 12px rgb(var(--shadow)/.05);transition:border-color .15s,box-shadow .15s}.composer:focus-within{border-color:color-mix(in srgb,var(--ink3) 48%,var(--line));box-shadow:0 6px 24px rgb(var(--shadow)/.09)}
-.composer textarea{border:0;background:none;padding:2px 5px 8px;outline:0;font-size:15.5px;overflow:auto}.composer.big textarea{min-height:76px;font-size:16.5px}
+.composer textarea{border:0;background:none;padding:2px 5px 8px;outline:0;font-size:15.5px;overflow:auto;field-sizing:content;max-height:260px;resize:none}.composer.big textarea{min-height:76px;font-size:16.5px}
 .bar{display:flex;align-items:center;gap:4px}.team{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--ink3);padding:5px 9px;border-radius:8px}.team:hover{background:var(--hover)}.team[aria-pressed=true]{color:var(--ink2)}
 .send{width:36px;height:36px;border-radius:12px;background:var(--accent);color:var(--on-accent);display:grid;place-items:center;transition:opacity .15s,transform .1s}.send:active{transform:scale(.94)}.send:disabled{background:var(--hover);color:var(--ink3)}
 .rec{background:var(--bad)!important;color:var(--bg)!important;animation:rec 1.6s infinite}@keyframes rec{50%{opacity:.72}}
