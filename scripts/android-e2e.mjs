@@ -37,6 +37,8 @@ const wake = () => { sh('input keyevent KEYCODE_WAKEUP'); quiet(() => sh('wm dis
 try {
   info(`Android ${sh('getprop ro.build.version.release').trim()}, API ${sh('getprop ro.build.version.sdk').trim()}, WebView ${/versionName=([\d.]+)/.exec(quiet(() => sh('dumpsys package com.google.android.webview')))?.[1] ?? '?'}, ${sh('getprop ro.product.cpu.abi').trim()}`);
   wake(); quiet(() => adb('uninstall', APP)); check('Installation', /Success/.test(adb('install', older))); adb('reverse', 'tcp:4711', 'tcp:4711'); adb('logcat', '-c');
+  // Les alertes de l'émulateur sur ses propres applications (« Pixel Launcher ne répond pas ») cachent l'écran et prennent la touche Retour.
+  quiet(() => sh('settings put global hide_error_dialogs 1')); quiet(() => sh('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS'));
   const t0 = Date.now(); start(); let p = await Page.open(); check('Premier démarrage : l’accueil s’affiche', await p.has('Comment vous appelez-vous', 90), `${Math.round((Date.now() - t0) / 1000)} s`); await wait(1000); shot('1-accueil');
   // Sur l'écran d'un vrai téléphone, le haut et le bas ne doivent pas passer sous les barres d'Android.
   await p.type('.hello input', 'Essai'); await p.tap('Commencer'); await p.has('Importer depuis mon ordinateur'); await wait(1500); shot('2-cle');
@@ -57,7 +59,10 @@ try {
   wake(); start(); await wait(1500); p = await Page.open(); check('Tâche terminée', await p.idle(60)); check('Service arrêté après la tâche', !/isForeground=true/.test(quiet(() => sh(`dumpsys activity services ${APP}`))));
   const docs = await p.call('docs.list', pj), v = docs[0]?.versions.at(-1); check('Examen : sujet et corrigé, en PDF et Word', v?.files.length === 4 && v.report.pages > 1, JSON.stringify(v?.report ?? {})); check('Calculs vérifiés', v?.report.ok && v.report.checked === v.report.passed);
   const pdf = await p.call('docs.pdf', docs[0].id, v.n, false), txt = await p.call('attachment.read', 'x.pdf', pdf); writeFileSync(`${dir}/examen.pdf`, Buffer.from(pdf, 'base64')); check('PDF d’Android lisible', /Page 1/.test(txt.data) && txt.data.length > 900, `${Math.round(pdf.length * 0.75 / 1024)} Ko, ${txt.data.length} caractères`);
-  await p.eval(() => { setTimeout(() => location.reload(), 50); }); await wait(2500); p = await Page.open(); await p.until(() => !!document.querySelector('#composer'), 60); await wait(2500); await p.tap('Discussions'); await p.tap('Bibliothèque'); await wait(1200); check('Bibliothèque', await p.until(() => document.querySelectorAll('.lib li b').length > 1 && !document.querySelector('.lib .spin'), 30), await p.eval(() => [...document.querySelectorAll('.lib li b')].slice(0, 6).map(e => e.textContent).join(', '))); await wait(600); shot('7-bibliotheque'); await p.eval(() => window.retour()); await wait(400);
+  await p.eval(() => { setTimeout(() => location.reload(), 50); }); await wait(2500); p = await Page.open(); await p.until(() => !!document.querySelector('#composer'), 60);
+  // L'ouverture ne doit jamais rester bloquée, même rechargée douze fois de suite.
+  let opened = 0; for (let i = 0; i < 12; i++) { await p.eval(() => { window.__old = 1; setTimeout(() => location.reload(), 30); }); if (await p.until(() => !window.__old && !!document.querySelector('#composer'), 15)) opened++; } check('Ouverture jamais bloquée', opened === 12, `${opened} sur 12`);
+  await wait(1500); await p.tap('Discussions'); await p.tap('Bibliothèque'); await wait(1200); check('Bibliothèque', await p.until(() => document.querySelectorAll('.lib li b').length > 1 && !document.querySelector('.lib .spin'), 30), await p.eval(() => [...document.querySelectorAll('.lib li b')].slice(0, 6).map(e => e.textContent).join(', '))); await wait(600); shot('7-bibliotheque'); await p.eval(() => window.retour()); await wait(400);
   await p.tap('Espace de travail'); await p.tap('Documents'); await wait(600); await p.eval(() => { document.querySelector('.doclist .doc')?.click(); }); await wait(4000); shot('8-document');
 
   // Fichiers, par les vrais écrans d'Android.

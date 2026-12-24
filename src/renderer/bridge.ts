@@ -31,7 +31,8 @@ const web = (): Transport => ({
 });
 /** Sur Android, Java donne l'adresse et le jeton du noyau, puis l'interface lui parle directement. */
 const phone = (): Transport => {
-  const link: Promise<{ port: number; token: string }> = (window as any).Capacitor.nativePromise('Studio', 'link', {});
+  // Juste après un rechargement, Capacitor peut répondre à l'ancienne page : la réponse se perd. On redemande jusqu'à l'obtenir.
+  const link = new Promise<{ port: number; token: string }>((ok, ko) => { const ask = () => (window as any).Capacitor.nativePromise('Studio', 'link', {}).then(ok, ko).finally(() => clearInterval(again)), again = setInterval(ask, 1200); ask(); });
   return {
     call: async (name, args) => { const l = await link; return (await fetch(`http://127.0.0.1:${l.port}/api`, { method: 'POST', body: JSON.stringify({ t: l.token, name, args }) })).json(); },
     on: cb => { void link.then(l => { new EventSource(`http://127.0.0.1:${l.port}/events?t=${l.token}`).onmessage = e => { const { k, d } = JSON.parse(e.data); cb(k, d); }; }); },
