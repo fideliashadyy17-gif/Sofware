@@ -14,12 +14,16 @@ jobs:
         shell: bash
       - name: Version 1.4.1, telle que publiée
         env: { GH_TOKEN: '${{ github.token }}' }
-        shell: bash
+        timeout-minutes: 8
+        shell: pwsh
         run: |
-          gh release download v1.4.1 -p '*.exe' -D old && old/*.exe /S; sleep 25
-          node scripts/mini-dpi.mjs "$(cygpath -w "$LOCALAPPDATA/Programs/Agent Studio/Agent Studio.exe")" "Agent Studio" constat || true
+          gh release download v1.4.1 -p '*.exe' -D old
+          Start-Process (Get-ChildItem old/*.exe).FullName '/S' -Wait
+          node scripts/mini-dpi.mjs "$env:LOCALAPPDATA/Programs/Agent Studio/Agent Studio.exe" "Agent Studio" constat
+          exit 0
       - name: Correction
         if: always()
+        timeout-minutes: 14
         run: node scripts/mini-dpi.mjs node_modules/electron/dist/electron.exe electron
       - if: always()
         env: { GH_TOKEN: '${{ github.token }}' }
