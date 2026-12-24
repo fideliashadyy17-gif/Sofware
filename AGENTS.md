@@ -50,4 +50,5 @@ Ne jamais réécrire une position lue avec `getBounds()` : à 125 % et 150 %, le
 - `scripts/build-android.mjs` prépare tout ; `--natif` ajoute Node et whisper.cpp. Essais : `android-node`, `phone-check` (sans émulateur, avec `NODE18`), `android-e2e` (émulateur).
 - Les textes sont écrits pour Windows, puis adaptés par `src/shared/phone.ts` pendant la fabrication.
 - Ne jamais changer `applicationId` (`studio.agent.mobile`) ni la clé de signature : Android refuserait la mise à jour.
+- La clé de signature est calculée par `scripts/android-key.sh` à partir des 40 premiers caractères du secret ; `android/certificat.pem` (public) doit lui correspondre et ne change jamais.
 - La clé de signature n'existe que dans le secret `ANDROID_SIGNATURE` et chez l'utilisateur. Jamais dans le dépôt, un journal ou un artefact. Sans elle, l'APK n'est pas publié.
