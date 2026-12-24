@@ -32,6 +32,8 @@ static class P {
       int min = BitConverter.ToInt32(g, 20), cur = BitConverter.ToInt32(g, 24), max = BitConverter.ToInt32(g, 28); int[] l = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 }; int want = Array.IndexOf(l, I(a[1])) + min;
       byte[] s = new byte[24]; Put(s, 0, -4); Put(s, 4, 24); Array.Copy(pa, 0, s, 8, 12); Put(s, 20, want); int z = DisplayConfigSetDeviceInfo(s); Console.WriteLine("min " + min + " avant " + cur + " max " + max + " demande " + want + " resultat " + z); return z;
     }
+    // Comme sur un ordinateur normal : la fenêtre suit la souris, pas seulement son contour.
+    if (a[0] == "plein") { R r = new R(); SystemParametersInfo(0x25, 1, ref r, 3); return 0; }
     if (a[0] == "photo") { using (var b = new System.Drawing.Bitmap(1920, 1080)) { using (var g = System.Drawing.Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size); using (var c = new System.Drawing.Bitmap(b, 960, 540)) c.Save(a[1], System.Drawing.Imaging.ImageFormat.Jpeg); } return 0; }
     if (a[0] == "zone") { R r = new R(); SystemParametersInfo(0x30, 0, ref r, 0); Console.WriteLine(r.l + " " + r.t + " " + (r.r - r.l) + " " + (r.b - r.t)); return 0; }
     // Fenêtre toujours au-dessus appartenant au programme demandé, observée « n » fois.
