@@ -17,7 +17,7 @@ async function image(f: Blob, name: string, from?: Attachment['from']): Promise<
   const x = c.getContext('2d')!, png = f.type === 'image/png' && b.width * b.height * k * k < 900_000; if (!png) { x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); } x.drawImage(b, 0, 0, c.width, c.height); b.close(); const mime = png ? 'image/png' : 'image/jpeg'; return { name, kind: 'image', mime, data: c.toDataURL(mime, 0.88).split(',')[1], ...(from ? { from } : {}) };
 }
 export async function one(f: File, held = get().attachments.length): Promise<Attachment[]> {
-  if (f.size > 25_000_000) throw new Error(`« ${f.name} » dépasse 25 Mo.`); if (/^image\/(png|jpeg|webp|gif|bmp|avif)$/.test(f.type)) return [await image(f, f.name)];
+  if (f.size > 25_000_000) throw new Error(`« ${f.name} » dépasse 25 Mo.`); if (/^image\/(png|jpeg|webp|gif|bmp|avif)$/.test(f.type) || (!f.type && /\.(jpe?g|png|webp)$/i.test(f.name))) return [await image(f, f.name)];
   if (/\.(heic|heif)$/i.test(f.name)) throw new Error(`« ${f.name} » est au format HEIC de l’iPhone. Convertissez-le en JPG, puis réessayez.`);
   const raw = await toBase64(f), a = await call('attachment.read', f.name, raw);
   if (a.scanned) {
@@ -52,11 +52,11 @@ export function dropped(d: DataTransfer) {
 
 const DOCS = '.pdf,.docx,.xlsx,.xlsm,.pptx,.csv,.txt,.md,.json,.html,.css,.js,.ts,.py,.xml,.yml';
 /** Dans la mini-fenêtre : un seul choix, sans menu. */
-export function AttachFile() { const i = useRef<HTMLInputElement>(null); return <><input ref={i} type="file" multiple hidden accept={'image/*,audio/*,' + DOCS} onChange={e => { void attach([...e.target.files!]); e.target.value = ''; }} /><Icon label="Joindre un fichier" onClick={() => i.current!.click()}><Paperclip size={18} /></Icon></>; }
+export function AttachFile() { const i = useRef<HTMLInputElement>(null); return <><input ref={i} type="file" multiple hidden accept={'image/*,audio/*,' + DOCS} onChange={e => { void attach([...e.target.files!]); e.target.value = ''; }} /><Icon label="Joindre une image ou un fichier" onClick={() => i.current!.click()}><Paperclip size={18} /></Icon></>; }
 export function AttachMenu() {
   const inp = useRef<HTMLInputElement>(null), dir = useRef<HTMLInputElement>(null), pick = (accept: string) => { const i = inp.current!; i.accept = accept; i.click(); };
   const L: { I: typeof Img; t: string; s?: string; go: () => void }[] = [
-    { I: Img, t: 'Image', go: () => pick('image/png,image/jpeg,image/webp,image/gif,image/bmp') }, { I: FileText, t: 'Fichier', s: 'PDF, Word, Excel', go: () => pick(DOCS + ',*') }, { I: Folder, t: 'Dossier', go: () => dir.current!.click() },
+    { I: Img, t: 'Image', s: 'JPG, PNG, WebP', go: () => pick('image/jpeg,image/png,image/webp,image/gif,image/bmp,.jpg,.jpeg,.png,.webp') }, { I: FileText, t: 'Fichier', s: 'PDF, Word, Excel', go: () => pick(DOCS + ',*') }, { I: Folder, t: 'Dossier', go: () => dir.current!.click() },
     { I: Monitor, t: 'Capture d’écran', go: () => set({ capture: 'screen' }) }, { I: Camera, t: 'Photo', s: 'avec la caméra', go: () => set({ capture: 'camera' }) },
     { I: Mic, t: 'Enregistrer un audio', go: () => set({ audio: { state: 'record', name: '' } }) }, { I: AudioLines, t: 'Importer un audio', go: () => pick('audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac') },
   ];

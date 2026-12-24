@@ -48,10 +48,10 @@ export async function decode(f: File): Promise<Int16Array> {
 }
 export const isAudio = (f: File) => /^audio\//.test(f.type) || /\.(mp3|m4a|wav|ogg|oga|opus|flac|aac|wma|weba|amr)$/i.test(f.name);
 
-/** Transcrit un enregistrement morceau par morceau. `stop.on` l'interrompt sans perdre ce qui est déjà lu. */
-export async function transcribe(pcm: Int16Array, lang: string, on: (done: number, text: string) => void, stop: { on: boolean }): Promise<string> {
-  const parts = pieces(pcm); let text = ''; on(0, '');
-  for (let i = 0; i < parts.length && !stop.on; i++) { const [a, b] = parts[i], x = pcm.subarray(a, b); const t = rms(x) < 0.0005 ? '' : await call('speech.transcribe', await toBase64(toWav(x)), lang); if (t) text += (text ? '\n' : '') + t; on((i + 1) / parts.length, text); } return text;
+/** Transcrit un enregistrement morceau par morceau. `stop.on` l'interrompt sans perdre ce qui est déjà lu ; `at` permet de reprendre après une erreur. */
+export async function transcribe(pcm: Int16Array, lang: string, on: (done: number, text: string) => void, stop: { on: boolean }, at = { i: 0, text: '' }): Promise<string> {
+  const parts = pieces(pcm); on(at.i / parts.length, at.text);
+  for (let i = at.i; i < parts.length && !stop.on; i++) { const [a, b] = parts[i], x = pcm.subarray(a, b); const t = rms(x) < 0.0005 ? '' : await call('speech.transcribe', await toBase64(toWav(x)), lang); if (t) at.text += (at.text ? '\n' : '') + t; at.i = i + 1; on(at.i / parts.length, at.text); } return at.text;
 }
 /** Ouvre la fenêtre audio sur un fichier importé. */
 export async function importAudio(f: File) { set({ audio: { state: 'reading', name: f.name } }); try { const pcm = await decode(f); if (get().audio?.state === 'reading') set({ audio: { state: 'review', name: f.name, pcm } }); } catch (e: any) { set({ audio: null }); mediaFail(e instanceof MediaError ? e : new MediaError('Audio illisible.', String(e?.message ?? e))); } }

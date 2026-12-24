@@ -13,7 +13,7 @@ import { mockLlm } from './mock-llm';
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf' };
 async function main() {
   const base = process.env.BANC ?? (await fs.mkdtemp(path.join(os.tmpdir(), 'banc-'))), port = Number(process.env.PORT ?? 4700), llm = await mockLlm(demoBrain, port + 1);
-  const host = chromiumHost(path.join(base, 'Documents')), s = new Studio(host, path.join(base, 'donnees')); await s.init(); s.store.config.providers[0].baseUrl = llm.url;
+  const host = chromiumHost(path.join(base, 'Documents')), s = new Studio(host, path.join(base, 'donnees')); await s.init(); if (process.env.VOIX_DELAI) s.speech.patience = () => Number(process.env.VOIX_DELAI); s.store.config.providers[0].baseUrl = llm.url;
   const api: any = { ...createApi(s), 'window.theme': async () => {}, 'update.state': async () => ({ status: 'unsupported' }), 'update.check': async () => ({ status: 'unsupported' }), 'update.install': async () => {}, 'banc.update': async (x: any) => { s.emit('update', x); } };
   // Mini-fenêtre : ici, une simple page « /?mini ». Le raccourci global n'existe que dans Windows.
   let height = 0; const mini = () => ({ ...MINI, ...s.store.config.settings.mini, ok: true });
