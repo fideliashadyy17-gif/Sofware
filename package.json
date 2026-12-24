@@ -1,7 +1,7 @@
 {
   "name": "agent-studio",
   "productName": "Agent MKDD",
-  "version": "1.5.1",
+  "version": "1.6.0",
   "description": "Agent IA autonome pour Windows : coder, créer des documents, déployer.",
   "author": "Agent MKDD",
   "license": "UNLICENSED",
@@ -22,6 +22,7 @@
     "@lydell/node-pty": "^1.2.0-beta.19"
   },
   "devDependencies": {
+    "@capacitor/android": "9.2.1",
     "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-html": "^6.4.12",
     "@codemirror/lang-javascript": "^6.2.5",
@@ -51,6 +52,7 @@
     "fflate": "^0.8.4",
     "highlight.js": "^11.13.0",
     "isomorphic-git": "^1.45.16",
+    "jsqr": "1.4.0",
     "katex": "^0.19.1",
     "lucide-react": "^1.96.0",
     "marked": "^18.4.4",
@@ -59,6 +61,7 @@
     "pdfjs-dist": "^6.5.438",
     "playwright-core": "^1.66.1",
     "puppeteer-core": "^26.3.0",
+    "qrcode-generator": "2.0.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "typescript": "^7.1.2",

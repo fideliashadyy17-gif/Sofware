@@ -1,6 +1,6 @@
 # Agent MKDD
 
-Agent IA autonome pour Windows 10 et 11 : il planifie, code, exécute, vérifie, crée des sites et des examens, avec votre accord pour chaque action sensible.
+Agent IA autonome pour Windows 10 et 11, et pour Android : il planifie, code, exécute, vérifie, crée des sites et des examens, avec votre accord pour chaque action sensible.
 
 ## Installer
 
@@ -11,6 +11,16 @@ Agent IA autonome pour Windows 10 et 11 : il planifie, code, exécute, vérifie,
 Chaque compte Windows part de zéro : l'installateur ne contient ni nom, ni clé, ni discussion.
 
 Vos discussions, documents et réglages sont dans `%APPDATA%\Agent Studio\donnees`. Les mises à jour et la désinstallation n'y touchent pas. Vos projets sont dans `Documents\Agent Studio`.
+
+## Installer sur Android
+
+1. Sur le téléphone (Android 8 ou plus récent), ouvrez l'onglet **Releases** et téléchargez `Agent-MKDD-Android-x.y.z.apk`.
+2. Ouvrez-le. Android demande d'autoriser votre navigateur à installer des applications : acceptez, puis **Installer**.
+3. Indiquez votre nom, puis **Importer depuis mon ordinateur**. Sur le PC : **Réglages › Modèles › Transférer vers mon téléphone**. Visez le QR, appuyez sur **Le téléphone l'a lu**, puis tapez le code affiché. Vous pouvez aussi coller une clé à la main.
+
+Le QR est chiffré, valable 5 minutes, et ne passe par aucun serveur. Les mises à jour s'installent par-dessus, sans perte. Désinstaller l'application efface ses données : exportez d'abord une sauvegarde.
+
+Absents sur téléphone, car Android ne les permet pas : terminal et commandes, serveurs de développement, contrôle des programmes, capture d'écran, ajout d'un dossier entier, mini-fenêtre et raccourcis clavier, connecteurs MCP lancés par une commande (ceux par adresse web fonctionnent).
 
 ## Actions, voix et pièces jointes
 

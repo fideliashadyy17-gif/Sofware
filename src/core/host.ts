@@ -33,6 +33,10 @@ export interface Host {
   watching?(): boolean;
   /** Ramène la fenêtre principale devant. */
   focusMain?(): void;
+  /** Application Android : ni terminal, ni commandes, ni programmes à lancer. */
+  phone?: boolean;
+  /** Un fichier obtenu par saveAs vient d'être écrit : le téléphone demande alors où le ranger. */
+  saved?(p: string): Promise<boolean>;
   documentsDir: string;
   version: string;
 }

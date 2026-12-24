@@ -26,7 +26,8 @@ const SSE = `#elif defined(__SSSE3__) || defined(GGML_SSE42)
     acc = _mm_add_ps(acc, _mm_movehl_ps(acc, acc)); acc = _mm_add_ss(acc, _mm_shuffle_ps(acc, acc, 1));
     *s = _mm_cvtss_f32(acc) + summs;
 `;
-if (ALL.every(n => existsSync(path.join(out, n, exe)))) { console.log('Moteur vocal déjà construit.'); process.exit(0); }
+const android = process.argv.includes('--android');
+if (!android && ALL.every(n => existsSync(path.join(out, n, exe)))) { console.log('Moteur vocal déjà construit.'); process.exit(0); }
 const run = (c, a, env = {}) => execFileSync(c, a, { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...env } });
 rmSync(src, { recursive: true, force: true }); mkdirSync(src, { recursive: true }); run('git', ['-C', src, 'init', '-q']); run('git', ['-C', src, 'fetch', '-q', '--depth', '1', 'https://github.com/ggml-org/whisper.cpp', COMMIT]); run('git', ['-C', src, '-c', 'advice.detachedHead=false', 'checkout', '-q', 'FETCH_HEAD']);
 const head = execFileSync('git', ['-C', src, 'rev-parse', 'HEAD']).toString().trim(); if (head !== COMMIT) throw new Error('Source inattendue : ' + head);
@@ -35,6 +36,16 @@ if (from < 0 || at < 0 || code.slice(from, at).split('\nvoid ').length > 1) thro
 // Processeur occupé : à l'origine, un fil qui attend les autres tourne à vide et leur prend le cœur (dix fois plus lent, l'écran semblait bloqué). Il cède maintenant sa place.
 const c = path.join(src, 'ggml/src/ggml-cpu/ggml-cpu.c'), cpu = readFileSync(c, 'utf8').replace(/\r\n/g, '\n'), spin = 'while (atomic_load_explicit(&tp->n_barrier_passed, memory_order_relaxed) == n_passed) {\n        ggml_thread_cpu_relax();'; if (cpu.split(spin).length !== 2 || !cpu.includes('static int sched_yield (void)')) throw new Error('Emplacement introuvable dans ' + c);
 writeFileSync(c, cpu.replace(spin, 'unsigned turns = 0;\n    while (atomic_load_explicit(&tp->n_barrier_passed, memory_order_relaxed) == n_passed) {\n        if (++turns % 1024 == 0) { sched_yield(); } else { ggml_thread_cpu_relax(); }'));
+if (android) {
+  // Android lance un programme seulement s'il est rangé parmi les bibliothèques : d'où le nom « lib….so ». « rapide » : processeurs ARM récents ; l'autre sert de repli.
+  const ndk = process.env.ANDROID_NDK_HOME, libs = path.resolve('android/app/src/main/jniLibs'), V = [['arm64-v8a', 'libwhisper-rapide', ['-DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16']], ['arm64-v8a', 'libwhisper', ['-DGGML_CPU_ARM_ARCH=armv8-a']], ['armeabi-v7a', 'libwhisper', []], ['x86_64', 'libwhisper', ['-DGGML_SSE42=ON', ...['AVX', 'AVX2', 'FMA', 'F16C', 'BMI2'].map(x => `-DGGML_${x}=OFF`)]]];
+  rmSync(libs, { recursive: true, force: true });
+  for (const [abi, name, more] of V) {
+    const b = path.join(src, `b-${abi}-${name}`); run('cmake', ['-S', src, '-B', b, `-DCMAKE_TOOLCHAIN_FILE=${ndk}/build/cmake/android.toolchain.cmake`, `-DANDROID_ABI=${abi}`, '-DANDROID_PLATFORM=android-26', '-DANDROID_STL=c++_static', '-DCMAKE_BUILD_TYPE=Release', '-DBUILD_SHARED_LIBS=OFF', '-DWHISPER_BUILD_TESTS=OFF', '-DWHISPER_BUILD_SERVER=OFF', '-DGGML_NATIVE=OFF', '-DGGML_OPENMP=OFF', '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,max-page-size=16384', ...more]);
+    run('cmake', ['--build', b, '--target', 'whisper-cli', '-j', '4']); mkdirSync(path.join(libs, abi), { recursive: true }); copyFileSync(path.join(b, 'bin/whisper-cli'), path.join(libs, abi, `${name}.so`));
+  }
+  console.log('Moteur vocal Android construit.'); process.exit(0);
+}
 for (const n of ALL) {
   const on = n === 'rapide' ? 'ON' : 'OFF', sse = n === 'courante', flags = sse && win ? { CFLAGS: '/D__SSE3__ /D__SSSE3__', CXXFLAGS: '/D__SSE3__ /D__SSSE3__' } : {}, b = path.join(src, 'b-' + n);
   // Tout est dans un seul fichier : aucune bibliothèque Microsoft à installer en plus.

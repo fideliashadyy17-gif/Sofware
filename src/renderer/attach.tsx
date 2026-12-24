@@ -3,7 +3,7 @@ import { AppWindow, AudioLines, Camera, Crop, FileSpreadsheet, FileText, Folder,
 import { useEffect, useRef, useState } from 'react';
 import type { Attachment, CaptureSource } from '../shared/types';
 import { importAudio, isAudio, mediaError, mediaFail } from './audio';
-import { call } from './bridge';
+import { call, PHONE } from './bridge';
 import { attempt, fail, get, set, toast, useApp } from './store';
 import { pdfImages, PdfView } from './pdfview';
 import { Button, Icon, Modal, Pop, Segmented, toBase64 } from './ui';
@@ -62,13 +62,13 @@ const DOCS = '.pdf,.docx,.xlsx,.xlsm,.pptx,.csv,.txt,.md,.json,.html,.css,.js,.t
 export function AttachFile() { const i = useRef<HTMLInputElement>(null); return <><input ref={i} type="file" multiple hidden accept={'image/*,audio/*,' + DOCS} onChange={e => { void attach([...e.target.files!]); e.target.value = ''; }} /><Icon label="Joindre une image ou un fichier" onClick={() => i.current!.click()}><Paperclip size={18} /></Icon></>; }
 export function AttachMenu() {
   const inp = useRef<HTMLInputElement>(null), dir = useRef<HTMLInputElement>(null), pick = (accept: string) => { const i = inp.current!; i.accept = accept; i.click(); };
-  const L: { I: typeof Img; t: string; s?: string; go: () => void }[] = [
-    { I: Img, t: 'Image', s: 'JPG, PNG, WebP', go: () => pick('image/jpeg,image/png,image/webp,image/gif,image/bmp,.jpg,.jpeg,.png,.webp') }, { I: FileText, t: 'Fichier', s: 'PDF, Word, Excel', go: () => pick(DOCS + ',*') }, { I: Folder, t: 'Dossier', go: () => dir.current!.click() },
-    { I: Monitor, t: 'Capture d’écran', go: () => set({ capture: 'screen' }) }, { I: Camera, t: 'Photo', s: 'avec la caméra', go: () => set({ capture: 'camera' }) },
+  const L: { I: typeof Img; t: string; s?: string; go: () => void; pc?: boolean }[] = [
+    { I: Img, t: 'Image', s: 'JPG, PNG, WebP', go: () => pick('image/jpeg,image/png,image/webp,image/gif,image/bmp,.jpg,.jpeg,.png,.webp') }, { I: FileText, t: 'Fichier', s: 'PDF, Word, Excel', go: () => pick(DOCS + ',*') }, { I: Folder, t: 'Dossier', go: () => dir.current!.click(), pc: true },
+    { I: Monitor, t: 'Capture d’écran', go: () => set({ capture: 'screen' }), pc: true }, { I: Camera, t: 'Photo', s: 'avec la caméra', go: () => set({ capture: 'camera' }) },
     { I: Mic, t: 'Enregistrer un audio', go: () => set({ audio: { state: 'record', name: '' } }) }, { I: AudioLines, t: 'Importer un audio', go: () => pick('audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac') },
   ];
   return <><input ref={inp} type="file" multiple hidden onChange={e => { void attach([...e.target.files!]); e.target.value = ''; }} /><input ref={dir} type="file" hidden {...({ webkitdirectory: '' } as any)} onChange={e => { const l = [...e.target.files!]; e.target.value = ''; if (l.length) void attachFolder(l[0].webkitRelativePath.split('/')[0], l.map(file => ({ path: file.webkitRelativePath.split('/').slice(1).join('/'), file }))); }} />
-    <Pop className="up attach" button={({ open, toggle }) => <Icon label="Joindre" aria-expanded={open} onClick={toggle}><Paperclip size={18} /></Icon>}>{close => <>{L.map(({ I, t, s, go }, i) => <button key={t} type="button" className={i === 5 ? 'opt cut' : 'opt'} onClick={() => { close(); go(); }}><I size={16} /><span>{t}{s && <small>{s}</small>}</span></button>)}</>}</Pop></>;
+    <Pop className="up attach" button={({ open, toggle }) => <Icon label="Joindre" aria-expanded={open} onClick={toggle}><Paperclip size={18} /></Icon>}>{close => <>{L.filter(x => !PHONE || !x.pc).map(({ I, t, s, go }) => <button key={t} type="button" className={I === Mic ? 'opt cut' : 'opt'} onClick={() => { close(); go(); }}><I size={16} /><span>{t}{s && <small>{s}</small>}</span></button>)}</>}</Pop></>;
 }
 
 const iconOf = (a: Attachment) => (a.from === 'folder' ? Folder : a.from === 'audio' ? AudioLines : /\.(xlsx|xlsm|csv)$/i.test(a.name) ? FileSpreadsheet : FileText);
@@ -104,7 +104,7 @@ export function ScreenDialog() {
 }
 export function CameraDialog() {
   const video = useRef<HTMLVideoElement>(null), stream = useRef<MediaStream>(undefined), [devs, setD] = useState<MediaDeviceInfo[]>([]), [dev, setV] = useState(''), [photo, setP] = useState<{ url: string; blob: Blob } | null>(null), [ready, setR] = useState(false), close = () => set({ capture: null });
-  useEffect(() => { let on = true; setR(false); navigator.mediaDevices.getUserMedia({ video: { ...(dev ? { deviceId: { exact: dev } } : {}), width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(async s => { if (!on) return s.getTracks().forEach(t => t.stop()); stream.current = s; video.current!.srcObject = s; await video.current!.play().catch(() => {}); setR(true); setD((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput')); }, async e => { if (!on) return; close(); mediaFail(await mediaError(e, 'camera')); }); return () => { on = false; stream.current?.getTracks().forEach(t => t.stop()); stream.current = undefined; }; }, [dev]);
+  useEffect(() => { let on = true; setR(false); navigator.mediaDevices.getUserMedia({ video: { ...(dev ? { deviceId: { exact: dev } } : PHONE ? { facingMode: 'environment' } : {}), width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(async s => { if (!on) return s.getTracks().forEach(t => t.stop()); stream.current = s; video.current!.srcObject = s; await video.current!.play().catch(() => {}); setR(true); setD((await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput')); }, async e => { if (!on) return; close(); mediaFail(await mediaError(e, 'camera')); }); return () => { on = false; stream.current?.getTracks().forEach(t => t.stop()); stream.current = undefined; }; }, [dev]);
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
   const snap = () => { const v = video.current!, c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d')!.drawImage(v, 0, 0); c.toBlob(b => b && setP({ blob: b, url: URL.createObjectURL(b) }), 'image/jpeg', 0.92); };
   return <Modal wide title="Prendre une photo" onClose={close}><div className="shoot"><div className="cam"><video ref={video} muted playsInline hidden={!!photo} />{photo && <img src={photo.url} alt="Photo prise" />}{!ready && <p className="sub"><i className="spin" /> Ouverture de la caméra</p>}</div>

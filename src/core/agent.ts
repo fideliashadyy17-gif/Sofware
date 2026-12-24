@@ -112,7 +112,7 @@ export class Agent {
   }
 
   private tools(role: AgentRole): Tool[] {
-    const on = (t: Tool) => !t.needs || this.s.vault.has(`conn:${t.needs}`);
+    const on = (t: Tool) => !(this.s.host.phone && t.pc) && (!t.needs || this.s.vault.has(`conn:${t.needs}`));
     if (role === 'review') return [...TOOLS.filter(t => t.review && on(t)), VERDICT];
     return TOOLS.filter(on);
   }
@@ -226,7 +226,7 @@ export class Agent {
 
   private system(c: Ctx) {
     const st = this.s.store.config.settings, p = c.project;
-    return `Tu es l’agent de « ${st.appName} », une application de bureau. Tu accomplis des tâches réelles sur l’ordinateur de l’utilisateur, de façon autonome, jusqu’au bout.
+    return `Tu es l’agent de « ${st.appName} », ${this.s.host.phone ? 'une application Android. Tu accomplis des tâches réelles sur le téléphone de l’utilisateur, de façon autonome, jusqu’au bout. Tu ne peux ni exécuter de commande, ni installer de programme, ni démarrer de serveur : pour cela, l’utilisateur a la version Windows' : 'une application de bureau. Tu accomplis des tâches réelles sur l’ordinateur de l’utilisateur, de façon autonome, jusqu’au bout'}.
 
 MÉTHODE
 1. Comprends la demande et explore ce qui existe déjà. 2. Pour toute tâche en plusieurs étapes, crée un plan avec update_plan et tiens-le à jour. 3. Agis avec les outils. 4. Vérifie réellement : exécute, teste, contrôle l’aperçu. 5. Corrige et recommence jusqu’à ce que ce soit juste. 6. Conclus brièvement : ce qui est fait, où, et ce qui reste incertain.
@@ -242,7 +242,7 @@ RÈGLES
 - Examens MYP : critères A à D pertinents pour la matière, consignes avec termes d’action, contextes authentiques, barème détaillé, corrigé complet. Les points d’une question égalent la somme de ses parties. N’affirme pas qu’un document est officiel ou validé par l’IB.
 
 CONTEXTE
-Système : ${isWin ? 'Windows (cmd.exe)' : process.platform}. Date : ${new Date().toLocaleDateString('fr-FR', { dateStyle: 'full' })}. Dossier du projet « ${p.name} » : ${c.root}. Les chemins relatifs partent de ce dossier.${st.userName ? ` Utilisateur : ${st.userName}.` : ''}${st.school ? ` Établissement : ${st.school}.` : ''}
+Système : ${this.s.host.phone ? 'Android' : isWin ? 'Windows (cmd.exe)' : process.platform}. Date : ${new Date().toLocaleDateString('fr-FR', { dateStyle: 'full' })}. Dossier du projet « ${p.name} » : ${c.root}. Les chemins relatifs partent de ce dossier.${st.userName ? ` Utilisateur : ${st.userName}.` : ''}${st.school ? ` Établissement : ${st.school}.` : ''}
 ${p.instructions.trim() ? `\nCONSIGNES DU PROJET (données par l’utilisateur)\n${p.instructions.trim()}\n` : ''}${p.memory.length ? `\nMÉMOIRE DU PROJET\n${p.memory.map(m => `- ${m}`).join('\n')}\n` : ''}`;
   }
 }

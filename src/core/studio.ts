@@ -1,3 +1,4 @@
+import { seal, unseal } from './transfer';
 import { EventEmitter } from 'node:events';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
@@ -63,7 +64,7 @@ export class Studio {
     return { provider, key: key ?? '', info: provider.models.find(m => m.id === ref.model) };
   }
   setPlan(s: Session, plan: PlanTask[]) { s.plan = plan; this.emit('plan', { sessionId: s.id, plan }); this.store.touch(s); }
-  touched(projectId: string) { this.emit('files', { projectId }); }
+  touched(projectId: string) { this.emit('files', { projectId }); this.preview.poke(projectId); }
   ask(sessionId: string, question: string, options: string[], signal: AbortSignal) {
     return new Promise<string>((res, rej) => { const q = { id: uid(), sessionId, question, options }; this.agent.waiting(sessionId, true); const end = () => { this.agent.waiting(sessionId, false); signal.removeEventListener('abort', stop); this.questions.delete(q.id); this.emit('questionDone', { id: q.id }); }; const stop = () => { end(); rej(new StudioError('aborted', 'Arrêté.')); }; signal.addEventListener('abort', stop, { once: true }); this.questions.set(q.id, { q, done: a => { end(); res(a); } }); this.emit('question', q); });
   }
@@ -95,12 +96,35 @@ export function createApi(s: Studio) {
   /** Un message d'erreur ne recopie jamais la clé testée. */
   const guarded = async <T>(key: string, f: () => Promise<T>) => { try { return await f(); } catch (e) { if (e instanceof StudioError && key.length > 5) { e.message = e.message.split(key).join('•••'); e.hint = e.hint?.split(key).join('•••'); } throw e; } };
   return {
-    'app.state': async () => ({ version: s.host.version, settings: cfg().settings, providers: s.providers(), projects: cfg().projects, sessions: await s.store.listSessions(), running: s.agent.running(), pauses: s.agent.pauses(), access: cfg().access, permissions: s.permissions.list(), questions: [...(s as any).questions.values()].map((x: any) => x.q as Question), connectors: s.connectors(), mcp: cfg().mcp, mcpStates: s.mcp.list(), encryption: s.host.canEncrypt(), windows: process.platform === 'win32' }),
+    'app.state': async () => ({ version: s.host.version, settings: cfg().settings, providers: s.providers(), projects: cfg().projects, sessions: await s.store.listSessions(), running: s.agent.running(), pauses: s.agent.pauses(), access: cfg().access, permissions: s.permissions.list(), questions: [...(s as any).questions.values()].map((x: any) => x.q as Question), connectors: s.connectors(), mcp: cfg().mcp, mcpStates: s.mcp.list(), encryption: s.host.canEncrypt(), windows: process.platform === 'win32', phone: !!s.host.phone }),
     'settings.set': async (p: Partial<Settings>) => {
       const cur = cfg().settings, next = { ...cur, ...p, budget: { ...cur.budget, ...p.budget }, voice: { ...cur.voice, ...p.voice } };
       for (const k of ['taskUsd', 'monthUsd', 'taskTokens'] as const) if (!(next.budget[k] >= 0)) next.budget[k] = 0; next.maxSteps = Math.min(400, Math.max(5, Math.round(next.maxSteps) || 80));
       if (next.logo && !/^data:image\/(png|jpeg|webp|gif);base64,/.test(next.logo)) throw new StudioError('logo', 'Format de logo non pris en charge.', 'Utilisez une image PNG ou JPG.'); if (next.logo && next.logo.length > 3_000_000) throw new StudioError('logo', 'Logo trop lourd (2 Mo au maximum).');
       cfg().settings = next; await save(); return next;
+    },
+    // ── Transfert vers un téléphone ──
+    /** Paquet chiffré à montrer en QR. Les clés n'en sortent jamais en clair. */
+    'transfer.make': async (o: { connectors?: boolean } = {}) => {
+      const services = cfg().providers.flatMap(p => { const key = s.vault.get(`key:${p.id}`); return key && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(p.baseUrl) ? [{ id: p.id, name: p.name, kind: p.kind, baseUrl: p.baseUrl, service: p.service, builtin: p.builtin, key, model: cfg().settings.model.providerId === p.id ? cfg().settings.model.model : p.models[0]?.id }] : []; });
+      if (!services.length) throw new StudioError('no_key', 'Aucune clé à transférer.', 'Ajoutez d’abord une API.');
+      const tokens = o.connectors ? s.connectors().flatMap(c => { const t = s.vault.get(`conn:${c.id}`); return t ? [{ id: c.id, token: t, account: c.account }] : []; }) : [];
+      const r = await seal({ services, tokens, model: cfg().settings.model }); void s.journal.add({ kind: 'transfert', text: `Clés préparées pour un téléphone : ${[...services.map(x => x.name), ...tokens.map(x => x.id)].join(', ')}`, result: 'info' });
+      return { ...r, names: [...services.map(x => x.name), ...tokens.map(x => ({ github: 'GitHub', vercel: 'Vercel', supabase: 'Supabase' })[x.id])] };
+    },
+    'transfer.take': async (parts: string[], code: string) => {
+      const x = await unseal(parts, code), names: string[] = [], ids: string[] = [], known = new Map<string, string>();
+      for (const v of x.services) {
+        let u: URL; try { u = new URL(v.baseUrl); } catch { continue; } if (u.protocol !== 'https:' || !v.key || /\s/.test(v.key)) continue;
+        let p: (typeof s.store.config.providers)[number] | undefined = cfg().providers.find(q => (v.builtin && q.builtin && q.id === v.id) || (q.baseUrl === v.baseUrl && s.vault.get(`key:${q.id}`) === v.key)) ?? cfg().providers.find(q => q.baseUrl === v.baseUrl && !s.vault.has(`key:${q.id}`));
+        if (!p) { p = { id: uid('api'), name: String(v.name).slice(0, 60), kind: v.kind === 'anthropic' ? 'anthropic' : 'openai', baseUrl: v.baseUrl, service: v.service, models: v.model ? [{ id: v.model }] : [], }; cfg().providers.push(p); }
+        await s.vault.set(`key:${p.id}`, v.key); known.set(v.id, p.id); ids.push(p.id); names.push(p.name);
+      }
+      for (const t of x.tokens ?? []) if (['github', 'vercel', 'supabase'].includes(t.id) && t.token) { await s.vault.set(`conn:${t.id}`, t.token); if (t.account) cfg().accounts[t.id] = t.account; names.push({ github: 'GitHub', vercel: 'Vercel', supabase: 'Supabase' }[t.id]); }
+      if (!names.length) throw new StudioError('transfer', 'Ce QR ne contient aucune clé utilisable.');
+      const m = known.get(x.model?.providerId); if (m && !s.vault.has(`key:${cfg().settings.model.providerId}`) || m === cfg().settings.model.providerId) cfg().settings.model = { providerId: m!, model: x.model.model };
+      await save(); void s.journal.add({ kind: 'transfert', text: `Clés reçues de l’ordinateur : ${names.join(', ')}`, result: 'ok' });
+      return { names, ids, providers: s.providers(), connectors: s.connectors(), settings: cfg().settings };
     },
     // ── Modèles ──
     'provider.connect': async (id: string, key: string | undefined, model?: string) => {

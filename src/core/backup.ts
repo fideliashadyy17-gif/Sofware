@@ -40,7 +40,7 @@ export class Backup {
     const j = await fs.readFile(s.store.p('journal.jsonl'), 'utf8').catch(() => ''); if (j) z['journal.jsonl'] = strToU8(red(j));
     return Buffer.from(zipSync(z, { level: 6 }));
   }
-  async save() { const f = await this.s.host.saveAs(`agent-mkdd-sauvegarde-${new Date().toLocaleDateString('sv')}.zip`); if (!f) return null; await writeAtomic(f, await this.pack()); return f; }
+  async save() { const f = await this.s.host.saveAs(`agent-mkdd-sauvegarde-${new Date().toLocaleDateString('sv')}.zip`); if (!f) return null; await writeAtomic(f, await this.pack()); if (this.s.host.saved && !(await this.s.host.saved(f))) return null; return f; }
 
   /** Lit une sauvegarde et dit ce qu'elle contient. Rien n'est encore modifié. */
   async inspect(): Promise<BackupInfo | null> {

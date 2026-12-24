@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Access, AccessMode, Attachment, BackupInfo, ConnectorState, Goto, Item, McpServer, McpState, PauseState, PermissionRequest, PlanTask, Project, Provider, Question, SessionMeta, Settings, UpdateState, Usage } from '../shared/types';
-import { ApiError, call, MINI, onEvent } from './bridge';
+import { ApiError, call, MINI, PHONE, onEvent } from './bridge';
 
 export type SpeechError = { message: string; hint?: string; code?: string };
 export type Tab = 'plan' | 'files' | 'preview' | 'docs' | 'terminal' | 'history' | 'bank';
@@ -10,7 +10,7 @@ export interface ProcView { id: string; projectId: string; command: string; runn
 const zero: Usage = { input: 0, output: 0, cost: 0, unpriced: 0 };
 
 export interface State {
-  ready: boolean; fatal?: string; version: string; windows: boolean; encryption: boolean;
+  ready: boolean; fatal?: string; /** Transfert des clés vers un téléphone. */ transfer: boolean; version: string; windows: boolean; encryption: boolean;
   settings: Settings; providers: Provider[]; projects: Project[]; sessions: SessionMeta[]; connectors: ConnectorState[]; mcp: McpServer[]; mcpStates: Record<string, McpState>;
   projectId: string; sessionId: string | null; items: Item[]; plan: PlanTask[]; usage: Usage; run: Usage;
   running: Record<string, string>; pauses: Record<string, PauseState>; clocks: Record<string, { t0: number; idle: number; since?: number }>; access: Access; askFull: boolean; permissions: PermissionRequest[]; questions: Question[];
@@ -21,8 +21,8 @@ export interface State {
   action: { kind: 'exam' | 'site' | 'audio' } | { kind: 'pdf'; name: string; atts?: Attachment[] } | null; preview: Attachment | null; capture: 'screen' | 'camera' | null; reading: string | null;
 }
 export const useApp = create<State>(() => ({
-  ready: false, version: '', windows: true, encryption: true, settings: null as any, providers: [], projects: [], sessions: [], connectors: [], mcp: [], mcpStates: {}, projectId: '', sessionId: null, items: [], plan: [], usage: zero, run: zero,
-  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, bankTick: 0, libTick: 0, library: false, backup: null, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, speechWork: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, action: null, preview: null, capture: null, reading: null,
+  ready: false, transfer: false, version: '', windows: true, encryption: true, settings: null as any, providers: [], projects: [], sessions: [], connectors: [], mcp: [], mcpStates: {}, projectId: '', sessionId: null, items: [], plan: [], usage: zero, run: zero,
+  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: !PHONE, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, bankTick: 0, libTick: 0, library: false, backup: null, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, speechWork: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, action: null, preview: null, capture: null, reading: null,
 }));
 export const set = useApp.setState, get = useApp.getState;
 
@@ -91,7 +91,8 @@ export const togglePause = () => { if (isHeld(get())) void resume(); else pause(
 export async function setAccess(mode: AccessMode, folders?: string[], confirmed?: boolean) { await attempt(async () => { const a = await call('access.set', mode, folders, confirmed); set({ access: a }); toast({ ask: 'L’agent demande votre accord avant chaque action sensible.', partial: 'L’agent est libre dans les dossiers choisis.', full: 'Accès total activé.' }[a.mode], a.mode === 'full' ? 'info' : 'ok'); }); }
 /** Dans la mini-fenêtre, il n'y a pas de panneau : la grande fenêtre prend le relais. */
 export const show = (tab: Tab, more: Partial<State> = {}) => { if (MINI) void call('window.main', { session: get().sessionId ?? undefined, tab, docId: more.docId ?? undefined }).catch(() => {}); else set({ tab, panel: true, ...more }); };
-const auto: typeof show = (tab, more) => { if (!MINI) show(tab, more); };
+/** Sur téléphone, le panneau couvrirait la discussion : l'onglet est prêt, mais ne s'ouvre pas tout seul. */
+const auto: typeof show = (tab, more) => { if (PHONE) set({ tab, ...more }); else if (!MINI) show(tab, more); };
 
 // Les fragments de texte arrivent très vite : on les regroupe pour garder un affichage fluide.
 const buf = new Map<string, string>(); let timer: ReturnType<typeof setTimeout> | undefined;
@@ -105,7 +106,7 @@ function listen() {
       case 'delta': if (here) { buf.set(d.itemId, (buf.get(d.itemId) ?? '') + d.text); timer ??= setTimeout(flush, 45); } break;
       case 'speech': if (d.type === 'work') { set({ speechWork: { s: d.s, of: d.of, max: d.max } }); break; } if (d.type === 'worked') { set({ speechWork: null, speechTick: s.speechTick + 1 }); break; } set(d.type === 'download' ? { speechDl: { id: d.id, done: d.done } } : { speechDl: null, speechTick: s.speechTick + 1 }); break;
       case 'session': set({ sessions: [d, ...s.sessions.filter(x => x.id !== d.id)].sort((a, b) => b.updatedAt - a.updatedAt) }); break;
-      case 'plan': if (here) set({ plan: d.plan, ...(d.plan.length && !s.plan.length && !s.panel && !MINI ? { panel: true, tab: 'plan' as Tab } : {}) }); break;
+      case 'plan': if (here) set({ plan: d.plan, ...(d.plan.length && !s.plan.length && !s.panel && !MINI ? { panel: !PHONE, tab: 'plan' as Tab } : {}) }); break;
       case 'usage': if (here) set({ usage: d.usage, run: d.run }); break;
       case 'run': { const r = { ...s.running }; if (d.running) r[d.sessionId] = d.phase ?? 'En cours'; else delete r[d.sessionId]; const c = { ...s.clocks }; if (!d.running) delete c[d.sessionId]; else c[d.sessionId] ??= { t0: Date.now(), idle: 0 }; set({ running: r, clocks: c }); break; }
       case 'pause': { const p = { ...s.pauses }, c = s.clocks[d.sessionId]; if (d.state === 'off') delete p[d.sessionId]; else p[d.sessionId] = d; let n = c; if (c && d.state !== 'off') n = { ...c, since: c.since ?? Date.now() }; else if (c?.since) n = { t0: c.t0, idle: c.idle + Date.now() - c.since }; set({ pauses: p, ...(n ? { clocks: { ...s.clocks, [d.sessionId]: n } } : {}) }); break; }
