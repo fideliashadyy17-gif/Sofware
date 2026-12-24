@@ -36,6 +36,10 @@ Toute fusion vers `main` publie aussitôt une version pour tous les utilisateurs
 
 L'application s'appelle « Agent MKDD ». Ne jamais changer : `appId`, `name` de `package.json`, `executableName`, le dossier `%APPDATA%\Agent Studio` et `Documents\Agent Studio`. Sinon Windows installerait une deuxième application et les données sembleraient perdues.
 
+## Pause, Continuer, Arrêter
+
+Un seul composant, `Controls`, dans les deux fenêtres. Les mots restent écrits à toutes les tailles, et les commandes visent la tâche en cours même si une autre discussion est ouverte. `scripts/controls-check.mjs` et `mini-dpi.mjs` le contrôlent avant chaque publication : ne pas les retirer.
+
 ## Mini-fenêtre
 
 Ne jamais réécrire une position lue avec `getBounds()` : à 125 % et 150 %, les arrondis s'ajoutent et la fenêtre grandit ou s'en va. La position n'est lue qu'au relâchement de la souris (`src/main/mini.ts`). `scripts/mini-dpi.mjs` le vérifie sous Windows avec une vraie souris.

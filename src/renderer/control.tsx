@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import type { AccessMode } from '../shared/types';
 import { call } from './bridge';
-import { attempt, get, pause, resume, set, setAccess, show, stop, useApp } from './store';
+import { attempt, get, isHeld, pause, resume, set, setAccess, show, stop, targets, useApp } from './store';
 import { Button, Logo, Modal, Pop } from './ui';
 
 const LEVEL = { ask: { name: 'Demander', I: Hand, d: 'L’agent demande votre accord avant chaque action sensible.' }, partial: { name: 'Partiel', I: FolderCheck, d: 'Libre dans les dossiers que vous choisissez. Il demande partout ailleurs.' }, full: { name: 'Total', I: ShieldAlert, d: 'Il agit sans demander, sauf pour ce qui est sans retour.' } } as const;
@@ -31,11 +31,12 @@ export function FullDialog() {
     <ul className="warn"><li><b>Toujours confirmé :</b> formater, effacer définitivement, publier en ligne, modifier une base de données.</li><li><b>À savoir :</b> l’application repère ces actions en lisant les commandes et les scripts. Une commande très inhabituelle peut lui échapper. Gardez une sauvegarde de vos fichiers importants.</li><li><b>Pour revenir en arrière :</b> un clic sur la flèche, à côté de l’indicateur rouge en haut de la fenêtre.</li></ul></Modal>;
 }
 
-/** Pause, Continuer et Arrêter : toujours au même endroit. */
+/** Pause, Continuer et Arrêter : toujours ensemble, dans les deux fenêtres, même si une autre discussion est ouverte. */
 export function Controls() {
-  const { running, sessionId, pauses } = useApp(), n = Object.keys(running).length, here = sessionId && running[sessionId] !== undefined ? sessionId : null, held = here ? pauses[here] : undefined;
-  return <>{here && (held ? <button type="button" className="hold on" onClick={() => void resume()} title="Continuer la tâche (Ctrl+Maj+P)"><Play size={14} fill="currentColor" /><span>Continuer</span></button> : <button type="button" className="hold" onClick={pause} title="Mettre la tâche en pause (Ctrl+Maj+P)"><Pause size={14} fill="currentColor" /><span>Pause</span></button>)}
-    <button type="button" className="stop" disabled={!n} onClick={stop} title="Arrêter la tâche en cours (Ctrl+.)"><Square size={14} fill="currentColor" /><span>Arrêter</span></button></>;
+  const s = useApp(), ids = targets(s), held = isHeld(s); if (!ids.length) return null;
+  const other = ids[0] !== s.sessionId, name = other ? (ids.length > 1 ? `les ${ids.length} tâches en cours` : `« ${s.sessions.find(x => x.id === ids[0])?.title ?? 'la tâche'} »`) : 'la tâche';
+  return <span className="ctl" role="group" aria-label="Commandes de la tâche">{held ? <button type="button" className="hold on" onClick={() => void resume()} title={`Continuer ${name} (Ctrl+Maj+P)`}><Play size={14} fill="currentColor" /><span>Continuer</span></button> : <button type="button" className="hold" onClick={pause} title={`Mettre en pause ${name} (Ctrl+Maj+P)`}><Pause size={14} fill="currentColor" /><span>Pause</span></button>}
+    <button type="button" className="stop" onClick={stop} title={`Arrêter ${name} (Ctrl+.)`}><Square size={14} fill="currentColor" /><span>Arrêter</span></button></span>;
 }
 /** Explique précisément l'état de la pause. */
 export function PauseCard() {

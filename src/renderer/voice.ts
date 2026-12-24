@@ -1,7 +1,7 @@
 import { Phrases, RATE } from '../shared/speech';
 import { MediaError, mediaError, mediaFail, Mic, toWav } from './audio';
 import { call } from './bridge';
-import { fail, get, newSession, pause, resume, send, set, show, stop, toast, type Tab } from './store';
+import { fail, get, isHeld, newSession, pause, resume, send, set, show, stop, toast, type Tab } from './store';
 import { toBase64 } from './ui';
 
 const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[’‘]/g, "'").replace(/[^a-z' ]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -11,7 +11,7 @@ export function voiceCommand(t: string): boolean {
   const n = norm(t);
   if (/^(arrete|arreter|arretez|stop|stoppe)( tout| la tache)?$/.test(n)) stop();
   else if (/^(pause|mets en pause|mettre en pause)$/.test(n)) pause();
-  else if (/^(continue|continuer|continuez|reprends|reprendre)$/.test(n) && get().sessionId && get().pauses[get().sessionId!]) void resume();
+  else if (/^(continue|continuer|continuez|reprends|reprendre)$/.test(n) && isHeld(get())) void resume();
   else if (/^(envoie|envoyer|envoyez|send)( le message)?$/.test(n)) void send();
   else if (/^(efface|effacer|clear)( tout| le texte)?$/.test(n)) set({ draft: '' });
   else if (/^(nouvelle (discussion|conversation)|new chat)$/.test(n)) newSession();
