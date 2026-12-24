@@ -1,0 +1,26 @@
+name: Mini-fenêtre, diagnostic
+on: { push: { branches: ['arena/**'], paths: ['.github/workflows/mini.yml', 'scripts/mini-dpi.mjs', 'scripts/fenetre.cs'] } }
+permissions: { contents: read, checks: write }
+jobs:
+  mini:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts && node node_modules/electron/install.js
+      - run: node scripts/build.mjs && node scripts/build.mjs --harness
+        shell: bash
+      - name: Version 1.4.1, telle que publiée
+        env: { GH_TOKEN: '${{ github.token }}' }
+        shell: bash
+        run: |
+          gh release download v1.4.1 -p '*.exe' -D old && old/*.exe /S; sleep 25
+          node scripts/mini-dpi.mjs "$(cygpath -w "$LOCALAPPDATA/Programs/Agent Studio/Agent Studio.exe")" "Agent Studio" constat || true
+      - name: Correction
+        if: always()
+        run: node scripts/mini-dpi.mjs node_modules/electron/dist/electron.exe electron
+      - if: always()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node scripts/publish-shots.mjs captures windows

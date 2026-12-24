@@ -11,7 +11,7 @@ export interface WindowApi {
   'mini.set': (x: { on: boolean; shortcut: string }) => Promise<{ mini: MiniState; settings: Settings }>;
   'mini.show': () => Promise<void>;
   'mini.hide': () => Promise<void>;
-  'mini.size': (h: number) => Promise<void>;
+  'mini.size': (h: number, tall: boolean) => Promise<void>;
   'window.main': (g?: Goto) => Promise<void>;
   'update.state': () => Promise<UpdateState>;
   'update.check': () => Promise<UpdateState>;

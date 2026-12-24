@@ -16,7 +16,8 @@ export function Mini() {
   const s = useApp(), box = useRef<HTMLDivElement>(null), m = s.providers.find(p => p.id === s.settings?.model.providerId)?.models.find(x => x.id === s.settings.model.model), dialog = !!(s.preview || s.audio || s.speechSetup), tall = !!s.sessionId || dialog, busy = s.sessionId ? s.running[s.sessionId] !== undefined : false;
   useTheme(); useEffect(() => { void boot(); }, []);
   // La fenêtre grandit avec la conversation et se réduit quand elle est vide.
-  useEffect(() => { const e = box.current; if (!e) return; const f = () => void call('mini.size', tall ? 600 : Math.max(e.offsetHeight, s.toasts.length ? 250 : 0)).catch(() => {}); f(); const o = new ResizeObserver(f); o.observe(e); return () => o.disconnect(); }, [tall, s.ready, s.toasts.length]);
+  const sent = useRef('');
+  useEffect(() => { const e = box.current; if (!e) return; const f = () => { const h = tall ? 600 : Math.max(Math.ceil(e.getBoundingClientRect().height), s.toasts.length ? 250 : 0), k = `${h} ${tall}`; if (k === sent.current) return; sent.current = k; void call('mini.size', h, tall).catch(() => {}); }; f(); const o = new ResizeObserver(f); o.observe(e); return () => o.disconnect(); }, [tall, s.ready, s.toasts.length]);
   // Les réglages s'ouvrent dans la grande fenêtre.
   useEffect(() => { if (!s.settingsTab) return; const settings = s.settingsTab; set({ settingsTab: null }); void call('window.main', { settings }).catch(() => {}); }, [s.settingsTab]);
   useEffect(() => {
