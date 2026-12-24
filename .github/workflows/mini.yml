@@ -12,15 +12,6 @@ jobs:
       - run: npm ci --ignore-scripts && node node_modules/electron/install.js
       - run: node scripts/build.mjs && node scripts/build.mjs --harness
         shell: bash
-      - name: Version 1.4.1, telle que publiée
-        env: { GH_TOKEN: '${{ github.token }}' }
-        timeout-minutes: 8
-        shell: pwsh
-        run: |
-          gh release download v1.4.1 -p '*.exe' -D old
-          Start-Process (Get-ChildItem old/*.exe).FullName '/S' -Wait
-          node scripts/mini-dpi.mjs "$env:LOCALAPPDATA/Programs/Agent Studio/Agent Studio.exe" "Agent Studio" constat
-          exit 0
       - name: Correction
         if: always()
         timeout-minutes: 14

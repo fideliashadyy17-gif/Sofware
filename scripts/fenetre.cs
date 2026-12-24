@@ -32,12 +32,13 @@ static class P {
       int min = BitConverter.ToInt32(g, 20), cur = BitConverter.ToInt32(g, 24), max = BitConverter.ToInt32(g, 28); int[] l = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 }; int want = Array.IndexOf(l, I(a[1])) + min;
       byte[] s = new byte[24]; Put(s, 0, -4); Put(s, 4, 24); Array.Copy(pa, 0, s, 8, 12); Put(s, 20, want); int z = DisplayConfigSetDeviceInfo(s); Console.WriteLine("min " + min + " avant " + cur + " max " + max + " demande " + want + " resultat " + z); return z;
     }
+    if (a[0] == "photo") { using (var b = new System.Drawing.Bitmap(1920, 1080)) { using (var g = System.Drawing.Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size); using (var c = new System.Drawing.Bitmap(b, 960, 540)) c.Save(a[1], System.Drawing.Imaging.ImageFormat.Jpeg); } return 0; }
     if (a[0] == "zone") { R r = new R(); SystemParametersInfo(0x30, 0, ref r, 0); Console.WriteLine(r.l + " " + r.t + " " + (r.r - r.l) + " " + (r.b - r.t)); return 0; }
     // Fenêtre toujours au-dessus appartenant au programme demandé, observée « n » fois.
     if (a[0] == "suivre") {
       for (int i = 0; i < I(a[2]); i++) { string o = "-"; EnumWindows(delegate(IntPtr h, IntPtr x) { uint pid; GetWindowThreadProcessId(h, out pid); if (!IsWindowVisible(h) || (GetWindowLong(h, -20) & 8) == 0) return true; try { if (Process.GetProcessById((int)pid).ProcessName != a[1]) return true; } catch { return true; } R r; GetWindowRect(h, out r); if (r.r - r.l < 200) return true; o = r.l + " " + r.t + " " + (r.r - r.l) + " " + (r.b - r.t) + " " + GetDpiForWindow(h); return false; }, IntPtr.Zero); Console.WriteLine(o); if (i + 1 < I(a[2])) Thread.Sleep(I(a[3])); } return 0;
     }
-    if (a[0] == "glisser") { int x = I(a[1]), y = I(a[2]), u = I(a[3]), v = I(a[4]); SetCursorPos(x, y); Thread.Sleep(150); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(120); for (int i = 1; i <= 25; i++) { SetCursorPos(x + (u - x) * i / 25, y + (v - y) * i / 25); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(16); } Thread.Sleep(120); mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); return 0; }
+    if (a[0] == "glisser") { int x = I(a[1]), y = I(a[2]), u = I(a[3]), v = I(a[4]); SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(150); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(120); for (int i = 1; i <= 25; i++) { SetCursorPos(x + (u - x) * i / 25, y + (v - y) * i / 25); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(16); } Thread.Sleep(120); mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); return 0; }
     return 2;
   }
 }
