@@ -1,0 +1,37 @@
+apply plugin: 'com.android.application'
+// Une seule version pour Windows et Android : celle de package.json.
+def version = new groovy.json.JsonSlurper().parse(file('../../package.json')).version
+if (System.getenv('MKDD_VERSION')) version = System.getenv('MKDD_VERSION')
+def n = version.tokenize('-')[0].tokenize('.')*.toInteger()
+// La clé de signature vient des secrets GitHub, jamais du dépôt.
+def cle = System.getenv('MKDD_CLE')
+
+android {
+    namespace = 'studio.agent.mobile'
+    compileSdk = rootProject.ext.compileSdkVersion
+    ndkVersion = System.getenv('MKDD_NDK') ?: '27.3.13750724'
+    defaultConfig {
+        applicationId = 'studio.agent.mobile'
+        minSdk = rootProject.ext.minSdkVersion
+        targetSdk = rootProject.ext.targetSdkVersion
+        versionCode = n[0] * 10000 + n[1] * 100 + n[2]
+        versionName = version
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_shared' } }
+    }
+    externalNativeBuild { cmake { path = file('src/main/cpp/CMakeLists.txt') } }
+    // Le moteur de transcription est un programme : Android doit l'extraire pour pouvoir le lancer.
+    packaging { jniLibs { useLegacyPackaging = true } }
+    signingConfigs {
+        if (cle) officielle { storeFile = file(cle); storePassword = System.getenv('MKDD_MOT'); keyAlias = 'agent-mkdd'; keyPassword = System.getenv('MKDD_MOT'); storeType = 'pkcs12' }
+    }
+    buildTypes { release { minifyEnabled = false; if (cle) signingConfig = signingConfigs.officielle } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_21; targetCompatibility JavaVersion.VERSION_21 }
+    lint { checkReleaseBuilds = false }
+}
+dependencies {
+    implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
+    implementation "androidx.core:core:${rootProject.ext.androidxCoreVersion}"
+    implementation "androidx.core:core-splashscreen:${rootProject.ext.coreSplashScreenVersion}"
+    implementation project(':capacitor-android')
+}

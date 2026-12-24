@@ -43,3 +43,11 @@ Un seul composant, `Controls`, dans les deux fenêtres. Les mots restent écrits
 ## Mini-fenêtre
 
 Ne jamais réécrire une position lue avec `getBounds()` : à 125 % et 150 %, les arrondis s'ajoutent et la fenêtre grandit ou s'en va. La position n'est lue qu'au relâchement de la souris (`src/main/mini.ts`). `scripts/mini-dpi.mjs` le vérifie sous Windows avec une vraie souris.
+
+## Android
+
+- Même interface (`src/renderer`, constante `PHONE`) et même noyau (`src/core`) que Windows. Le noyau tourne dans nodejs-mobile (Node 18, sans données de langue : voir `src/android/shims.ts`), l'interface dans la WebView. Projet natif : `android/`.
+- `scripts/build-android.mjs` prépare tout ; `--natif` ajoute Node et whisper.cpp. Essais : `android-node`, `phone-check` (sans émulateur, avec `NODE18`), `android-e2e` (émulateur).
+- Les textes sont écrits pour Windows, puis adaptés par `src/shared/phone.ts` pendant la fabrication.
+- Ne jamais changer `applicationId` (`studio.agent.mobile`) ni la clé de signature : Android refuserait la mise à jour.
+- La clé de signature n'existe que dans le secret `ANDROID_SIGNATURE` et chez l'utilisateur. Jamais dans le dépôt, un journal ou un artefact. Sans elle, l'APK n'est pas publié.

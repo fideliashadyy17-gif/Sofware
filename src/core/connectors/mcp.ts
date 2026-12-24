@@ -17,6 +17,7 @@ export class Mcp {
     const client = new Client({ name: 'agent-studio', version: this.host.version });
     try {
       let t: any;
+      if (this.host.phone && s.transport !== 'http') throw new Error('ce connecteur a besoin d’un ordinateur');
       if (s.transport === 'http') { const tok = this.secret(`mcp:${s.id}:token`), u = new URL(s.url ?? ''); if (u.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(u.hostname)) throw new Error('l’adresse doit commencer par https://'); t = new StreamableHTTPClientTransport(u, { fetch: this.host.fetch as any, requestInit: tok ? { headers: { authorization: `Bearer ${tok}` } } : undefined }); }
       else { if (!s.command) throw new Error('commande manquante'); t = new StdioClientTransport({ command: s.command, args: s.args ?? [], stderr: 'ignore', env: { ...getDefaultEnvironment(), ...Object.fromEntries((s.envKeys ?? []).map(k => [k, this.secret(`mcp:${s.id}:env:${k}`) ?? ''])) } }); }
       await client.connect(t, { timeout: 45_000 }); const { tools } = await client.listTools();

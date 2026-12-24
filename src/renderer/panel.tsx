@@ -7,14 +7,15 @@ import { diffLines } from 'diff';
 import { Check, ChevronRight, ExternalLink, File, FileText, Folder, FolderOpen, History, Library, ListChecks, Monitor, MonitorPlay, Plus, RotateCw, Save, Smartphone, SquareTerminal, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FileChange, FileNode } from '../shared/types';
-import { call, onEvent, type ApiError } from './bridge';
+import { call, onEvent, PHONE, type ApiError } from './bridge';
 import { BankTab } from './bank';
 import { Documents } from './docs';
 import { PdfView } from './pdfview';
 import { attempt, fail, get, project, set, toast, useApp, type Tab } from './store';
 import { ago, Button, count, Empty, Icon, money, Segmented, Sure } from './ui';
 
-export const TABS: { id: Tab; label: string; I: typeof File }[] = [{ id: 'plan', label: 'Plan', I: ListChecks }, { id: 'files', label: 'Fichiers', I: Folder }, { id: 'preview', label: 'Aperçu', I: MonitorPlay }, { id: 'docs', label: 'Documents', I: FileText }, { id: 'terminal', label: 'Terminal', I: SquareTerminal }, { id: 'history', label: 'Historique', I: History }, { id: 'bank', label: 'Banque', I: Library }];
+const ALL: { id: Tab; label: string; I: typeof File }[] = [{ id: 'plan', label: 'Plan', I: ListChecks }, { id: 'files', label: 'Fichiers', I: Folder }, { id: 'preview', label: 'Aperçu', I: MonitorPlay }, { id: 'docs', label: 'Documents', I: FileText }, { id: 'terminal', label: 'Terminal', I: SquareTerminal }, { id: 'history', label: 'Historique', I: History }, { id: 'bank', label: 'Banque', I: Library }];
+export const TABS = PHONE ? ALL.filter(t => t.id !== 'terminal') : ALL;
 
 export function Panel() {
   const { tab, projectId } = useApp(), [seen, setSeen] = useState(false); useEffect(() => { if (tab === 'terminal') setSeen(true); }, [tab]);
@@ -55,7 +56,7 @@ const useDark = () => { const t = useApp(s => s.settings.theme); return useMemo(
 
 // ── Aperçu ──
 function Preview() {
-  const { projectId, procs } = useApp(), live = Object.values(procs).filter(p => p.running && p.url && p.projectId === projectId), [base, setBase] = useState(''), [src, setSrc] = useState(''), [mode, setMode] = useState<'pc' | 'tel'>('pc'), [n, setN] = useState(0), box = useRef<HTMLDivElement>(null), [w, setW] = useState({ w: 0, h: 0 });
+  const { projectId, procs } = useApp(), live = Object.values(procs).filter(p => p.running && p.url && p.projectId === projectId), [base, setBase] = useState(''), [src, setSrc] = useState(''), [mode, setMode] = useState<'pc' | 'tel'>(PHONE ? 'tel' : 'pc'), [n, setN] = useState(0), box = useRef<HTMLDivElement>(null), [w, setW] = useState({ w: 0, h: 0 });
   useEffect(() => { let on = true; call('preview.start', projectId).then(u => { if (on) setBase(u); }, fail); return () => { on = false; }; }, [projectId]);
   const newest = live.at(-1)?.url; useEffect(() => { setSrc(''); }, [newest]);
   useLayoutEffect(() => { const o = new ResizeObserver(([e]) => setW({ w: e.contentRect.width, h: e.contentRect.height })); o.observe(box.current!); return () => o.disconnect(); }, []);

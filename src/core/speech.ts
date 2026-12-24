@@ -89,7 +89,7 @@ export class Speech {
     const list = this.exes(); if (!list.length) throw new StudioError('speech', 'Le moteur de transcription est absent de cette installation.', 'Réinstallez Agent MKDD, ou choisissez un service en ligne dans Réglages › Voix.');
     const want = this.o.settings().voice.localModel ?? 'small', id = (await this.has(want)) ? want : (['small', 'base'] as const).find(x => existsSync(this.file(x))); if (!id || !(await this.has(id))) throw new StudioError('speech_setup', 'Aucun modèle de transcription n’est installé.', 'Installez-le dans Réglages › Voix.');
     // Noms relatifs au dossier : un compte Windows avec des accents ne gêne pas le moteur.
-    const name = (f: string) => path.basename(path.dirname(f)), memo = path.join(this.dir, 'moteur.json'), cpu = os.cpus()[0]?.model ?? ''; this.pace ??= JSON.parse(await fs.readFile(memo, 'utf8').catch(() => 'null')) ?? undefined; if (this.pace?.cpu !== cpu || !this.pace.ms) this.pace = { cpu, ms: {} };
+    const name = (f: string) => (f.endsWith('.so') ? path.basename(f, '.so') : path.basename(path.dirname(f))), memo = path.join(this.dir, 'moteur.json'), cpu = os.cpus()[0]?.model ?? ''; this.pace ??= JSON.parse(await fs.readFile(memo, 'utf8').catch(() => 'null')) ?? undefined; if (this.pace?.cpu !== cpu || !this.pace.ms) this.pace = { cpu, ms: {} };
     const pace = this.pace;
     for (let i = Math.max(0, list.findIndex(f => name(f) === pace.engine)); i < list.length; i++) {
       const engine = name(list[i]), key = `${engine} ${id}`, ctx = span(audio, engine === 'compatible' || (pace.ms[key] ?? 0) > 40_000), t0 = Date.now(); this.key = key; this.est = pace.ms[key] && Math.max(1, (pace.ms[key] * ctx) / 1.5e6);

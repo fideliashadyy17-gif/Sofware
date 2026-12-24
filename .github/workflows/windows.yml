@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, 'arena/**']
     paths-ignore: ['**.md']
+  # Bouton « Run workflow » sur main : republie la même application, par exemple après l'ajout de la clé Android.
+  workflow_dispatch:
 permissions:
   contents: read
 # Deux validations rapprochées passent l'une après l'autre : jamais deux fois le même numéro.
@@ -158,9 +160,79 @@ jobs:
       - if: always()
         env: { GH_TOKEN: '${{ github.token }}' }
         run: node scripts/publish-shots.mjs captures word
+  # Même version, même code : l'APK est construit, signé, puis essayé sur un émulateur, dont une mise à jour par-dessus.
+  android:
+    needs: [version]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions: { contents: read, checks: write }
+    env: { NUMERO: '${{ needs.version.outputs.numero }}', DEPOT: '${{ needs.version.outputs.depot }}', GH_TOKEN: '${{ github.token }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21, cache: gradle }
+      - run: npm ci --ignore-scripts
+      - name: Noyau et interface du téléphone, sans émulateur
+        run: |
+          node scripts/build.mjs --harness > /dev/null; npx esbuild src/harness/mock-main.ts --bundle --platform=node --outfile=out/harness/mock.cjs --log-level=error; node scripts/build-android.mjs
+          cd "$RUNNER_TEMP" && npm pack node-linux-x64@18.20.4 > /dev/null && mkdir -p n18 && tar xzf node-linux-x64-18.20.4.tgz -C n18 && cd - > /dev/null; export NODE18=$RUNNER_TEMP/n18/package/bin/node; set +e
+          timeout 300 node scripts/android-node.mjs > n.log 2>&1; a=$?; timeout 400 node scripts/phone-check.mjs > p.log 2>&1; b=$?
+          for f in n p; do echo "::notice title=telephone-$f::$( (grep -c '^✓' $f.log; grep -v '^✓' $f.log) | cut -c1-300 | head -30 | tr '\n' '~' | sed 's/%/%25/g;s/~/%0A/g')"; done; exit $((a + b))
+      - uses: actions/cache@v4
+        with: { path: 'android/app/src/main/jniLibs', key: "voix-android-${{ hashFiles('scripts/whisper.mjs') }}" }
+      - name: Moteurs natifs
+        run: |
+          N=$(ls -d "$ANDROID_HOME"/ndk/27.* | tail -1); echo "ANDROID_NDK_HOME=$N" >> "$GITHUB_ENV"; echo "MKDD_NDK=$(basename "$N")" >> "$GITHUB_ENV"
+          ANDROID_NDK_HOME=$N node scripts/build-android.mjs --natif; ls -l android/app/src/main/jniLibs/* android/app/libnode/bin/*
+      - name: Clé de signature
+        # La clé officielle n'existe que dans les secrets. Sans elle, l'essai se fait avec une clé jetable et l'APK n'est pas publié.
+        env: { SIGNATURE: '${{ secrets.ANDROID_SIGNATURE }}' }
+        run: |
+          C=$RUNNER_TEMP/cle.p12; O=non; S=$(printf %s "$SIGNATURE" | tr -d '[:space:]')
+          if [ -n "$S" ]; then M=${S%%:*}; echo "::add-mask::$M"; echo "::add-mask::$S"; printf %s "${S#*:}" | base64 -d > "$C"; O=oui
+          else M=$(openssl rand -hex 16); echo "::add-mask::$M"; openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/k" -out "$RUNNER_TEMP/c" -days 30 -subj /CN=Essai 2> /dev/null; openssl pkcs12 -export -name agent-mkdd -inkey "$RUNNER_TEMP/k" -in "$RUNNER_TEMP/c" -out "$C" -passout "pass:$M"; fi
+          { echo "MKDD_CLE=$C"; echo "MKDD_MOT=$M"; echo "OFFICIELLE=$O"; } >> "$GITHUB_ENV"; echo "::notice title=signature::clé officielle : $O"
+      - name: APK ${{ needs.version.outputs.numero }}
+        run: |
+          mkdir -p dist; B=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1); cd android
+          make() { MKDD_VERSION=$1 ./gradlew --console=plain -q :app:assembleRelease > ../g.log 2>&1 || { echo "::error title=gradle::$(grep -v '^$' ../g.log | grep -iE 'error|wrong|what|erreur|>|fail|\.java|\.cpp' | head -40 | cut -c1-300 | tr '\n' '~' | sed 's/%/%25/g;s/~/%0A/g')"; exit 1; }; cp app/build/outputs/apk/release/app-release.apk "../dist/$2"; }
+          make "$NUMERO" "Agent-MKDD-Android-$NUMERO.apk"
+          # Version de départ de l'essai de mise à jour : celle que les utilisateurs ont, sinon une plus ancienne signée de la même clé.
+          if [ "$OFFICIELLE" = oui ] && gh release download --repo "$DEPOT" --pattern '*.apk' --output ../dist/avant.apk 2> /dev/null; then echo "::notice title=depart::version publiée"; else make 1.5.9 avant.apk; echo "::notice title=depart::version 1.5.9 fabriquée pour l’essai"; fi
+          cd ..; A="dist/Agent-MKDD-Android-$NUMERO.apk"; "$B/apksigner" verify --print-certs "$A" | grep -i 'SHA-256' | head -1 | sed 's/^/::notice title=certificat::/'
+          echo "::notice title=apk::$(stat -c %s "$A") octets, $("$B/aapt" dump badging "$A" | grep -E '^package|targetSdk|sdkVersion' | tr '\n' ' ')"
+          # Aucune clé dans l'APK : ni de signature, ni d'API.
+          mkdir -p x && unzip -qo "$A" -d x && ! find x -name '*.p12' -o -name '*.jks' | grep . && ! grep -rlE 'sk-ant-api[0-9]{2}-[A-Za-z0-9_-]{20}|sk-or-v1-[a-f0-9]{30}|AIza[A-Za-z0-9_-]{35}|ghp_[A-Za-z0-9]{36}|sbp_[a-f0-9]{40}' x/assets; rm -rf x
+      - name: Voix de synthèse
+        run: |
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install piper-tts numpy pillow && mkdir -p voix && cd voix && /tmp/v/bin/python -m piper.download_voices fr_FR-siwis-medium
+          /tmp/v/bin/python -m piper -m fr_FR-siwis-medium -f fr.wav -- "Bonjour. Prépare un examen de mathématiques sur les fonctions, avec quatre exercices et un corrigé séparé."
+          /tmp/v/bin/python -c "import wave,numpy as np;w=wave.open('fr.wav');r=w.getframerate();x=np.frombuffer(w.readframes(-1),np.int16).astype(float);m=int(len(x)*16000/r);o=wave.open('fr16.wav','w');o.setparams((1,2,16000,0,'NONE',''));o.writeframes(np.interp(np.arange(m)*r/16000,np.arange(len(x)),x).astype(np.int16).tobytes());o.close()"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules > /dev/null; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Essais sur émulateur
+        uses: reactivecircus/android-emulator-runner@v2
+        env: { VOIX: '${{ github.workspace }}/voix/fr16.wav' }
+        with: { api-level: 35, target: google_apis, arch: x86_64, cores: 4, ram-size: 4096M, disk-size: 8G, profile: pixel_6, emulator-options: '-no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot -noaudio -camera-back emulated', script: 'timeout 1500 node scripts/android-e2e.mjs dist/avant.apk "dist/Agent-MKDD-Android-$NUMERO.apk" emulateur' }
+      - name: Résultats
+        if: always()
+        run: |
+          cd emulateur 2> /dev/null || exit 0; say() { echo "::notice title=$1::$(cut -c1-420 | tr '\n' '~' | sed 's/%/%25/g;s/~/%0A/g')"; }
+          grep -v '^✓' resultat.txt | say emulateur-a-voir; head -24 resultat.txt | say emulateur-1; tail -n +25 resultat.txt | say emulateur-2; [ -f journal.txt ] && tail -60 journal.txt | say journal
+          /tmp/v/bin/python -c "import glob;from PIL import Image
+          for f in glob.glob('*.png'):
+              i=Image.open(f).convert('RGB');i.thumbnail((420,940));i.save(f[:-3]+'jpg',quality=74)" || true
+          cd .. && node scripts/publish-shots.mjs emulateur android
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: essais-android, path: emulateur, if-no-files-found: ignore }
+      - if: env.OFFICIELLE == 'oui'
+        uses: actions/upload-artifact@v4
+        with: { name: Agent-MKDD-Android, path: 'dist/Agent-MKDD-Android-*.apk', if-no-files-found: error }
   publication:
     # Sauté dès qu'un essai échoue. Hors de « main » ou verrou fermé : contrôle les fichiers sans rien publier.
-    needs: [version, installateur, mini-fenetre, interface, word]
+    needs: [version, installateur, mini-fenetre, interface, word, android]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     env: { NUMERO: '${{ needs.version.outputs.numero }}' }
@@ -168,6 +240,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: Agent-MKDD-Installation, path: dist }
+      # Présent seulement si la clé de signature officielle est dans les secrets.
+      - uses: actions/download-artifact@v4
+        with: { pattern: 'Agent-MKDD-Androi[d]', path: dist, merge-multiple: true }
       - name: Fichiers à publier
         run: |
           node -e "import('./scripts/release.mjs').then(m => m.checkFiles('dist', process.env.NUMERO))"

@@ -2,7 +2,7 @@ import { AppWindow, ArrowUp, ChevronRight, Database, FileText, FolderSearch, Glo
 import { AnimatePresence, motion } from 'motion/react';
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { Item, PermissionRequest, Question } from '../shared/types';
-import { call } from './bridge';
+import { call, PHONE } from './bridge';
 import { PauseCard, Progress } from './control';
 import { Markdown } from './markdown';
 import { attempt, get, openSession, project, saveSettings, send, set, show, useApp } from './store';
@@ -58,8 +58,8 @@ export function Composer({ big, mini }: { big?: boolean; mini?: boolean }) {
   const { draft, attachments, dictation, settings, sessionId, running } = useApp(), ta = useRef<HTMLTextAreaElement>(null), busy = !!sessionId && running[sessionId] !== undefined, held = useApp(s => !!s.sessionId && !!s.pauses[s.sessionId]);
   return <form className={`composer ${big ? 'big' : ''} ${held ? 'held' : ''}`} onSubmit={e => { e.preventDefault(); void send(); }}>
     <Attachments />
-    <textarea id="composer" ref={ta} rows={1} autoFocus data-focus value={draft} aria-label="Votre demande" placeholder={held ? 'Une remarque avant de continuer ? (facultatif)' : busy ? 'Préparez la suite pendant que l’agent travaille' : big || !sessionId ? 'Décrivez ce que vous voulez obtenir' : 'Demandez une suite ou une correction'} onChange={e => set({ draft: e.target.value })}
-      onPaste={e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void attach(f); } }} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
+    <textarea id="composer" ref={ta} rows={1} autoFocus={!PHONE} enterKeyHint={PHONE ? 'enter' : undefined} data-focus value={draft} aria-label="Votre demande" placeholder={held ? 'Une remarque avant de continuer ? (facultatif)' : busy ? 'Préparez la suite pendant que l’agent travaille' : big || !sessionId ? 'Décrivez ce que vous voulez obtenir' : 'Demandez une suite ou une correction'} onChange={e => set({ draft: e.target.value })}
+      onPaste={e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); void attach(f); } }} onKeyDown={e => { if (!PHONE && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); } }} />
     <DictationBar /><div className="bar">{mini ? <AttachFile /> : <AttachMenu />}
       <Icon label={dictation?.phase === 'finishing' ? 'Transcription en cours' : dictation ? 'Terminer la dictée' : 'Dicter (Ctrl+Maj+D)'} className={dictation && dictation.phase !== 'finishing' ? 'rec' : ''} disabled={dictation?.phase === 'finishing'} aria-pressed={!!dictation} onClick={() => void toggleVoice()}><Mic size={18} /></Icon><DownloadChip />
       {!mini && <button type="button" className="team" aria-pressed={settings.team} title="Un second agent contrôle le travail avant la conclusion" onClick={() => void saveSettings({ team: !settings.team })}><ShieldCheck size={16} />Vérificateur {settings.team ? 'activé' : 'désactivé'}</button>}<span className="sp" />
