@@ -19,6 +19,9 @@ jobs:
     outputs: { numero: '${{ steps.plan.outputs.numero }}', suivant: '${{ steps.plan.outputs.suivant }}', depot: '${{ steps.plan.outputs.depot }}', publier: '${{ steps.verrou.outputs.publier }}' }
     steps:
       - uses: actions/checkout@v4
+      - name: Clé de signature Android, contrôlée avant tout le reste
+        env: { SIGNATURE: '${{ secrets.ANDROID_SIGNATURE }}' }
+        run: if [ -n "$SIGNATURE" ]; then bash scripts/android-key.sh "$RUNNER_TEMP/essai.p12"; rm -f "$RUNNER_TEMP"/essai.p12*; fi
       - id: plan
         env: { GH_TOKEN: '${{ github.token }}' }
         run: node scripts/release.mjs plan
@@ -190,8 +193,8 @@ jobs:
         # La clé officielle n'existe que dans les secrets. Sans elle, l'essai se fait avec une clé jetable et l'APK n'est pas publié.
         env: { SIGNATURE: '${{ secrets.ANDROID_SIGNATURE }}' }
         run: |
-          C=$RUNNER_TEMP/cle.p12; O=non; S=$(printf %s "$SIGNATURE" | tr -d '[:space:]')
-          if [ -n "$S" ]; then M=${S%%:*}; echo "::add-mask::$M"; echo "::add-mask::$S"; printf %s "${S#*:}" | base64 -d > "$C"; O=oui
+          C=$RUNNER_TEMP/cle.p12; O=non
+          if [ -n "$SIGNATURE" ]; then bash scripts/android-key.sh "$C"; M=$(cat "$C.mot"); rm "$C.mot"; O=oui
           else M=$(openssl rand -hex 16); echo "::add-mask::$M"; openssl req -x509 -newkey rsa:2048 -nodes -keyout "$RUNNER_TEMP/k" -out "$RUNNER_TEMP/c" -days 30 -subj /CN=Essai 2> /dev/null; openssl pkcs12 -export -name agent-mkdd -inkey "$RUNNER_TEMP/k" -in "$RUNNER_TEMP/c" -out "$C" -passout "pass:$M"; fi
           { echo "MKDD_CLE=$C"; echo "MKDD_MOT=$M"; echo "OFFICIELLE=$O"; } >> "$GITHUB_ENV"; echo "::notice title=signature::clé officielle : $O"
       - name: APK ${{ needs.version.outputs.numero }}
