@@ -48,16 +48,16 @@ jobs:
               w = wave.open(n + '.wav'); r = w.getframerate(); x = np.frombuffer(w.readframes(-1), np.int16).astype(float); m = int(len(x) * 16000 / r); o = wave.open(n + '16.wav', 'w'); o.setparams((1, 2, 16000, 0, 'NONE', '')); o.writeframes(np.interp(np.arange(m) * r / 16000, np.arange(len(x)), x).astype(np.int16).tobytes()); o.close()
           PY
           u=$(grep -o "https://huggingface[^']*" ../src/shared/speech.ts); curl -fsSL -o small.bin "${u}ggml-small-q5_1.bin"; h=$(sha256sum small.bin | cut -d' ' -f1); echo "::notice title=modele::$h $(stat -c %s small.bin)"; grep -q "$h" ../src/shared/speech.ts
-      - name: Dictée, pièces jointes, actions, mini-fenêtre, retouche, banque et sauvegarde
+      - name: Dictée, pièces jointes, actions, mini-fenêtre, retouche, banque, bibliothèque et sauvegarde
         env: { WHISPER_EXE: '${{ github.workspace }}/out/voix/rapide/whisper-cli', MODELE: 'small=${{ github.workspace }}/voix/small.bin', VOIX_FR: '${{ github.workspace }}/voix/fr16.wav', VOIX_EN: '${{ github.workspace }}/voix/en16.wav', ATTENDU_FR: 'examen,mathématiques,fonctions', ATTENDU_EN: 'website,school,contact' }
         run: |
           node scripts/build.mjs --harness > /dev/null; set +e
           node scripts/voice-check.mjs captures > v.log 2>&1; a=$?; node scripts/attach-check.mjs captures > a.log 2>&1; b=$?; node scripts/actions-check.mjs captures > c.log 2>&1; c=$?; node scripts/mini-check.mjs captures > m.log 2>&1; d=$?; node scripts/work-check.mjs captures > w.log 2>&1; e=$?
-          node scripts/slow-check.mjs captures > l.log 2>&1; f1=$?; node scripts/menu-check.mjs captures > n.log 2>&1; g=$?
+          node scripts/slow-check.mjs captures > l.log 2>&1; f1=$?; node scripts/menu-check.mjs captures > n.log 2>&1; g=$?; node scripts/library-check.mjs captures > b.log 2>&1; i=$?
           # Petit processeur : deux cœurs, sans AVX2, avec le vrai modèle « Précise ».
           V=out/voix; for x in "courante 1500" "courante 768" "compatible 768" "rapide 1500"; do set -- $x; t=$(date +%s%N); r=$(taskset -c 0,1 $V/$1/whisper-cli -m voix/small.bin -f voix/fr16.wav -l fr -nt -np -sns -t 2 -ac $2 2> /dev/null | tr '\n' ' '); echo "$1, calcul $2 : $(( ($(date +%s%N) - t) / 1000000 )) ms :$r"; done > p.log
           WHISPER_EXE=$PWD/$V/courante/whisper-cli taskset -c 0,1 node scripts/voice-check.mjs captures > q.log 2>&1; h=$?
-          for f in v a c m w l n p q; do echo "::notice title=$f::$(cut -c1-300 $f.log | tr '\n' '~' | sed 's/%/%25/g;s/~/%0A/g')"; done; exit $((a + b + c + d + e + f1 + g + h))
+          for f in v a c m w l n b p q; do echo "::notice title=$f::$(cut -c1-300 $f.log | tr '\n' '~' | sed 's/%/%25/g;s/~/%0A/g')"; done; exit $((a + b + c + d + e + f1 + g + h + i))
       - uses: actions/upload-artifact@v4
         with: { name: voix, path: 'voix/*.wav', retention-days: 3 }
   installateur:
