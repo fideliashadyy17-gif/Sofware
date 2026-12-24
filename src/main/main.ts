@@ -22,7 +22,7 @@ else {
   app.on('window-all-closed', () => app.quit());
   // On enregistre tout et on arrête les programmes lancés avant de quitter.
   app.on('before-quit', e => { closing = true; if (disposed || !studio) return; e.preventDefault(); void Promise.race([studio.dispose(), new Promise(r => setTimeout(r, 4000))]).finally(() => { disposed = true; app.quit(); }); });
-  void app.whenReady().then(start).catch(e => { dialog.showErrorBox('Agent Studio', `L’application n’a pas pu démarrer.\n\n${e?.message ?? e}`); app.exit(1); });
+  void app.whenReady().then(start).catch(e => { dialog.showErrorBox('Agent MKDD', `L’application n’a pas pu démarrer.\n\n${e?.message ?? e}`); app.exit(1); });
 }
 
 async function start() {
@@ -30,9 +30,9 @@ async function start() {
   const s = studio, to = (w: BrowserWindow | undefined, k: string, d: unknown) => { if (w && !w.isDestroyed()) w.webContents.send('event', k, d); };
   // « command » ne concerne que la fenêtre principale ; le reste tient les deux fenêtres à jour.
   const send = (k: string, d: unknown) => { to(win, k, d); if (k !== 'command') to(mini?.win, k, d); }; s.onAny(send);
-  const m = mini = new Mini({ url: ORIGIN + '/?mini', preload: PRELOAD, prepare: guard, shown: () => to(m.win, 'command', { name: 'shown' }) });
+  const m = mini = new Mini({ url: ORIGIN + '/?mini', preload: PRELOAD, file: path.join(app.getPath('userData'), 'mini.json'), prepare: guard, shown: () => to(m.win, 'command', { name: 'shown' }) });
   const api: Record<string, (...a: any[]) => Promise<any>> = { ...(createApi(s) as any), ...updates({ emit: u => send('update', u), busy: () => s.agent.running().length > 0, before: async () => { await Promise.race([s.dispose(), new Promise(r => setTimeout(r, 8000))]); disposed = true; }, failed: () => { disposed = false; } }), 'window.theme': async (c: { ink: string; dark: boolean; title: string }) => { win?.setTitle(String(c.title)); if (process.platform === 'win32') win?.setTitleBarOverlay({ color: 'rgba(0,0,0,0)', symbolColor: String(c.ink), height: 45 }); },
-    'mini.state': async () => m.view(), 'mini.show': async () => { m.show(); }, 'mini.hide': async () => { m.hide(); }, 'mini.size': async (h: number) => { m.size(Number(h)); },
+    'mini.state': async () => m.view(), 'mini.show': async () => { m.show(); }, 'mini.hide': async () => { m.hide(); }, 'mini.size': async (h: number, tall: boolean) => { m.size(Number(h), tall === true); },
     'mini.set': async (x: { on: boolean; shortcut: string }) => {
       const on = x.on === true, shortcut = String(x.shortcut), bad = problem(shortcut); if (bad) throw new StudioError('shortcut', bad);
       if (!m.bind(on, shortcut)) throw new StudioError('shortcut', 'Un autre logiciel utilise déjà ce raccourci.', 'Choisissez une autre combinaison.');
@@ -68,7 +68,7 @@ function open() {
   // Fermer la grande fenêtre ferme l'application, même si la mini-fenêtre existe encore.
   w.on('closed', () => { mini?.destroy(); app.quit(); });
   w.on('close', e => {
-    if (!closing && studio?.agent.running().length) { const r = dialog.showMessageBoxSync(w, { type: 'question', buttons: ['Continuer le travail', 'Arrêter et quitter'], defaultId: 0, cancelId: 0, title: 'Agent Studio', message: 'Une tâche est en cours.', detail: 'Les fichiers déjà modifiés sont conservés et peuvent être annulés plus tard.' }); if (r === 0) return e.preventDefault(); }
+    if (!closing && studio?.agent.running().length) { const r = dialog.showMessageBoxSync(w, { type: 'question', buttons: ['Continuer le travail', 'Arrêter et quitter'], defaultId: 0, cancelId: 0, title: 'Agent MKDD', message: 'Une tâche est en cours.', detail: 'Les fichiers déjà modifiés sont conservés et peuvent être annulés plus tard.' }); if (r === 0) return e.preventDefault(); }
     try { writeFileSync(file, JSON.stringify({ ...w.getNormalBounds(), max: w.isMaximized() })); } catch { /* sans gravité */ }
   });
   void w.loadURL(ORIGIN + '/');

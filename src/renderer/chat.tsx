@@ -56,7 +56,6 @@ function Ask({ q }: { q: Question }) {
 
 export function Composer({ big, mini }: { big?: boolean; mini?: boolean }) {
   const { draft, attachments, dictation, settings, sessionId, running } = useApp(), ta = useRef<HTMLTextAreaElement>(null), busy = !!sessionId && running[sessionId] !== undefined, held = useApp(s => !!s.sessionId && !!s.pauses[s.sessionId]);
-  useLayoutEffect(() => { const t = ta.current!; t.style.height = '0'; t.style.height = Math.min(t.scrollHeight, 260) + 'px'; }, [draft]);
   return <form className={`composer ${big ? 'big' : ''} ${held ? 'held' : ''}`} onSubmit={e => { e.preventDefault(); void send(); }}>
     <Attachments />
     <textarea id="composer" ref={ta} rows={1} autoFocus data-focus value={draft} aria-label="Votre demande" placeholder={held ? 'Une remarque avant de continuer ? (facultatif)' : busy ? 'Préparez la suite pendant que l’agent travaille' : big || !sessionId ? 'Décrivez ce que vous voulez obtenir' : 'Demandez une suite ou une correction'} onChange={e => set({ draft: e.target.value })}

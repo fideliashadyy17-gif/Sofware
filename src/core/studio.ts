@@ -11,6 +11,7 @@ import { Supabase } from './connectors/supabase';
 import { Vercel } from './connectors/vercel';
 import { Backup } from './backup';
 import { Bank } from './bank';
+import { LibraryStore } from './library';
 import { Retouch, type TouchInput } from './docs/retouch';
 import { Documents } from './docs/manager';
 import { pdfText } from './docs/pdf';
@@ -28,7 +29,7 @@ import { notices } from './notices';
 
 export class Studio {
   private bus = new EventEmitter();
-  store: Store; vault: Vault; journal: Journal; permissions: Permissions; checkpoints: Checkpoints; llm: Llm; agent: Agent; docs: Documents; retouch: Retouch; bank: Bank; backup: Backup;
+  store: Store; vault: Vault; journal: Journal; permissions: Permissions; checkpoints: Checkpoints; llm: Llm; agent: Agent; docs: Documents; retouch: Retouch; bank: Bank; backup: Backup; library: LibraryStore;
   processes = new Processes((e, d) => this.emit(e, d)); terminals = new Terminals((e, d) => this.emit(e, d));
   preview = new Preview(id => this.touched(id)); mcp: Mcp; github: GitHub; vercel: Vercel; supabase: Supabase; speech: Speech;
   private questions = new Map<string, { q: Question; done: (a: string) => void }>();
@@ -38,7 +39,7 @@ export class Studio {
     this.journal = new Journal(path.join(dir, 'journal.jsonl'), s => this.vault.redact(s));
     this.permissions = new Permissions(this.store, this.journal, (e, d) => this.emit(e, d), { hold: id => this.agent.hold(id), wait: (id, on) => this.agent.waiting(id, on) });
     this.checkpoints = new Checkpoints(path.join(dir, 'sauvegardes'), id => this.emit('changes', { sessionId: id }));
-    this.llm = new Llm(host.fetch); this.docs = new Documents(path.join(dir, 'documents'), host, () => this.store.config.settings, m => this.emit('document', m)); this.retouch = new Retouch(this); this.bank = new Bank(this); this.backup = new Backup(this);
+    this.llm = new Llm(host.fetch); this.docs = new Documents(path.join(dir, 'documents'), host, () => this.store.config.settings, m => this.emit('document', m)); this.retouch = new Retouch(this); this.bank = new Bank(this); this.backup = new Backup(this); this.library = new LibraryStore(this);
     this.mcp = new Mcp(host, k => this.vault.get(k), s => this.emit('mcp', s)); const tok = (k: string) => () => { const t = this.vault.get(`conn:${k}`); if (!t) throw new StudioError('connector', 'Service non connecté.', 'Connectez-le dans Réglages › Connecteurs.'); return t; };
     this.github = new GitHub(host, tok('github')); this.vercel = new Vercel(host, tok('vercel')); this.supabase = new Supabase(host, tok('supabase')); this.agent = new Agent(this);
     this.speech = new Speech(path.join(dir, 'modeles-voix'), host, e => this.emit('speech', e), { settings: () => this.store.config.settings, providers: () => this.providers(), key: id => this.vault.get(`key:${id}`) });
@@ -166,6 +167,9 @@ export function createApi(s: Studio) {
     },
     'access.pickFolder': () => s.host.pickFolder(),
     'grants.list': async () => cfg().grants, 'grants.revoke': async (id: string) => { await s.permissions.revoke(id); return cfg().grants; }, 'journal.list': async () => s.journal.list(),
+    // ── Bibliothèque ──
+    'library.list': () => s.library.list(), 'library.put': (token: string | null, name: string, base64: string, end: boolean) => s.library.put(token, name, base64, end), 'library.read': (id: string, at: number) => s.library.read(id, at),
+    'library.joined': (id: string) => s.library.joined(id), 'library.show': (id: string, folder?: boolean) => s.library.show(id, folder), 'library.remove': (id: string) => s.library.remove(id),
     // ── Fichiers ──
     'files.list': async (projectId: string, dir: string): Promise<FileNode[]> => { const r = await inProject(projectId, dir || '.'); const out: FileNode[] = []; for (const e of await fs.readdir(r.abs, { withFileTypes: true })) { if (IGNORED.has(e.name) && e.name !== 'dist' && e.name !== 'build' && e.name !== 'out') continue; out.push({ name: e.name, path: (r.rel === '.' ? '' : r.rel + '/') + e.name, dir: e.isDirectory() }); } return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, 'fr', { numeric: true })).slice(0, 2000); },
     'files.read': async (projectId: string, p: string) => { const r = await inProject(projectId, p), st = await fs.stat(r.abs); if (st.size > 20_000_000) throw new StudioError('file', 'Fichier trop lourd pour être affiché.'); const b = await fs.readFile(r.abs), ext = path.extname(p).toLowerCase(), img = ({ '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml' } as any)[ext]; if (img) return { kind: 'image' as const, data: `data:${img};base64,${b.toString('base64')}` }; if (ext === '.pdf') return { kind: 'pdf' as const, data: b.toString('base64') }; if (looksBinary(b) || b.length > 2_000_000) return { kind: 'binary' as const, data: '' }; return { kind: 'text' as const, data: b.toString('utf8') }; },

@@ -26,8 +26,16 @@ Toute fusion vers `main` publie aussitôt une version pour tous les utilisateurs
 
 ## Vérifier
 
-`npm ci --ignore-scripts`, `node scripts/build.mjs --harness`, `npx tsc --noEmit`, `npx vitest run`, `node scripts/ui-check.mjs captures`, puis `voice-check`, `attach-check`, `actions-check`, `mini-check`, `work-check`, `menu-check` et `slow-check` de la même façon, l'un après l'autre. Un envoi sur `arena/**` lance aussi l'essai de l'installateur sous Windows, avec un compte Windows neuf.
+`npm ci --ignore-scripts`, `node scripts/build.mjs --harness`, `npx tsc --noEmit`, `npx vitest run`, `node scripts/ui-check.mjs captures`, puis `voice-check`, `attach-check`, `actions-check`, `mini-check`, `work-check`, `menu-check`, `library-check` et `slow-check` de la même façon, l'un après l'autre. Un envoi sur `arena/**` lance aussi l'essai de l'installateur sous Windows, avec un compte Windows neuf.
 
 ## Voix sur les ordinateurs lents
 
 `scripts/whisper.mjs` corrige deux défauts de whisper.cpp : calcul nombre par nombre sans AVX2, et fils qui tournent à vide quand le processeur est occupé. En changeant de version de whisper.cpp, garder ces corrections et relancer l'essai sur un seul cœur : `taskset -c 0 node scripts/voice-check.mjs captures`. Toute transcription a un délai maximum et garde l'enregistrement.
+
+## Nom et données
+
+L'application s'appelle « Agent MKDD ». Ne jamais changer : `appId`, `name` de `package.json`, `executableName`, le dossier `%APPDATA%\Agent Studio` et `Documents\Agent Studio`. Sinon Windows installerait une deuxième application et les données sembleraient perdues.
+
+## Mini-fenêtre
+
+Ne jamais réécrire une position lue avec `getBounds()` : à 125 % et 150 %, les arrondis s'ajoutent et la fenêtre grandit ou s'en va. La position n'est lue qu'au relâchement de la souris (`src/main/mini.ts`). `scripts/mini-dpi.mjs` le vérifie sous Windows avec une vraie souris.

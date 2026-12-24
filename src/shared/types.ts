@@ -75,6 +75,8 @@ export interface Attachment {
   from?: 'folder' | 'audio' | 'screen' | 'camera';
   /** PDF sans texte : ses pages sont des images. */
   scanned?: boolean;
+  /** Élément de la bibliothèque dont elle vient. */
+  lib?: string;
 }
 
 export interface Usage { input: number; output: number; cost: number; /** Jetons dont le prix est inconnu. */ unpriced: number }
@@ -261,4 +263,5 @@ export interface Events {
   /** Demande adressée à la fenêtre principale (« open ») ou à la mini-fenêtre qui réapparaît (« shown »). */
   command: { name: 'shown' } | ({ name: 'open' } & Goto);
   bank: { count: number };
+  library: object;
 }

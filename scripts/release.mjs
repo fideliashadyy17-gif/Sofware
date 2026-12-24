@@ -17,7 +17,7 @@ export function nextVersion(wanted, published) {
 }
 /** Contrôle que latest.yml décrit bien l'installateur qui a été essayé. */
 export function checkFiles(dir, version) {
-  const exe = `Agent-Studio-Installation-${version}.exe`, files = [exe, exe + '.blockmap', 'latest.yml']; for (const f of files) if (!existsSync(path.join(dir, f))) throw new Error(`Fichier manquant : ${f}`);
+  const exe = `Agent-MKDD-Installation-${version}.exe`, files = [exe, exe + '.blockmap', 'latest.yml']; for (const f of files) if (!existsSync(path.join(dir, f))) throw new Error(`Fichier manquant : ${f}`);
   const yml = readFileSync(path.join(dir, 'latest.yml'), 'utf8'), sha = createHash('sha512').update(readFileSync(path.join(dir, exe))).digest('base64');
   if (!yml.includes(`version: ${version}\n`) || !yml.includes(exe) || !yml.includes(sha)) throw new Error('latest.yml ne correspond pas à l’installateur.'); return { files: files.map(f => path.join(dir, f)), sha };
 }
@@ -38,7 +38,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
     const { files, sha } = checkFiles(dir, arg), tag = `v${arg}`; if (list().some(r => r.tagName === tag)) throw new Error(`La version ${arg} est déjà publiée.`);
     // Brouillon d'abord : personne ne voit la version tant que tous les fichiers ne sont pas envoyés.
     try { gh('release', 'delete', tag, '--repo', repo, '--yes'); } catch { /* aucun brouillon laissé par un essai précédent */ }
-    const same = repo === process.env.GITHUB_REPOSITORY; gh('release', 'create', tag, ...files, '--repo', repo, '--draft', '--title', `Agent Studio ${arg}`, ...(same ? ['--target', process.env.GITHUB_SHA] : []), '--notes', `Installez le fichier .exe, ou acceptez la mise à jour proposée dans l’application. Vos données et vos clés sont conservées.`); gh('release', 'edit', tag, '--repo', repo, '--draft=false', '--latest');
+    const same = repo === process.env.GITHUB_REPOSITORY; gh('release', 'create', tag, ...files, '--repo', repo, '--draft', '--title', `Agent MKDD ${arg}`, ...(same ? ['--target', process.env.GITHUB_SHA] : []), '--notes', `Installez le fichier .exe, ou acceptez la mise à jour proposée dans l’application. Vos données et vos clés sont conservées.`); gh('release', 'edit', tag, '--repo', repo, '--draft=false', '--latest');
     for (let i = 0; ; i++) { const t = await fetch(`https://github.com/${repo}/releases/latest/download/latest.yml`).then(r => r.text()).catch(() => ''); if (t.includes(sha)) break; if (i > 11) throw new Error('La version publiée n’est pas lisible publiquement.'); await new Promise(r => setTimeout(r, 5000)); }
     say(`version ${arg} publiée : https://github.com/${repo}/releases/tag/${tag}`);
   } else throw new Error('Commande inconnue.');

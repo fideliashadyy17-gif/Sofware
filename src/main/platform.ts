@@ -54,7 +54,7 @@ export function electronHost(win: () => BrowserWindow | undefined): Host {
     mediaStatus: k => systemPreferences.getMediaAccessStatus(k),
     openMediaSettings: k => shell.openExternal({ microphone: 'ms-settings:privacy-microphone', camera: 'ms-settings:privacy-webcam', sound: 'ms-settings:sound' }[k]),
     async captureSources() { const own = win()?.getMediaSourceId(), l = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 } }); return l.filter(s => s.id !== own && !s.thumbnail.isEmpty()).map(s => ({ id: s.id, name: s.name, kind: s.id.startsWith('screen') ? 'screen' as const : 'window' as const, thumb: s.thumbnail.toDataURL() })); },
-    /** Agent Studio s'efface le temps d'une capture d'écran, pour montrer ce qu'il y a derrière. */
+    /** Agent MKDD s'efface le temps d'une capture d'écran, pour montrer ce qu'il y a derrière. */
     async capture(id) {
       const w = win(), full = id.startsWith('screen'), size = screen.getAllDisplays().reduce((m, d) => ({ width: Math.max(m.width, Math.round(d.size.width * d.scaleFactor)), height: Math.max(m.height, Math.round(d.size.height * d.scaleFactor)) }), { width: 1280, height: 720 }), was = !!w?.isVisible();
       const seen = BrowserWindow.getAllWindows().filter(x => x !== w && x.isVisible());

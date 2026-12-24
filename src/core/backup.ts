@@ -2,12 +2,12 @@ import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
 import type { BackupInfo, DocMeta, DocSpec, Project, RestoreResult, Session } from '../shared/types';
-import { SCHEMA, type Config } from './store';
+import { renamed, SCHEMA, type Config } from './store';
 import type { Studio } from './studio';
 import { inside, readJson, realish, sha, StudioError, uid, writeAtomic } from './util';
 
 /** Seules ces entrées sont lues. Tout autre fichier du ZIP est ignoré. */
-const OK = /^(config\.json|sessions\.json|usage\.jsonl|banque\.json|sauvegarde\.json|sessions\/[a-z0-9]+\.json|documents\/d[a-f0-9]+\/(meta|draft|v\d+)\.json|banque\/[a-f0-9]{40,64}\.(png|jpg)|fichiers\/d[a-f0-9]+\/[^/\\\\:*?"<>|]+\.(pdf|docx)|images\/d[a-f0-9]+\/[a-f0-9]{64}\.(png|jpg|jpeg|gif|webp))$/;
+const OK = /^(config\.json|sessions\.json|usage\.jsonl|banque\.json|sauvegarde\.json|sessions\/[a-z0-9]+\.json|documents\/d[a-f0-9]+\/(meta|draft|v\d+)\.json|banque\/[a-f0-9]{40,64}\.(png|jpg)|bibliotheque\/b[a-f0-9]{24}\/[^/\\:*?"<>|]+|fichiers\/d[a-f0-9]+\/[^/\\\\:*?"<>|]+\.(pdf|docx)|images\/d[a-f0-9]+\/[a-f0-9]{64}\.(png|jpg|jpeg|gif|webp))$/;
 const MAX = 1_500_000_000;
 type Files = Record<string, Uint8Array>;
 /** Masque les clés dans chaque texte, sans toucher à la structure. */
@@ -19,7 +19,7 @@ export class Backup {
   constructor(private s: Studio) {}
 
   /** Réunit discussions, documents (avec leurs PDF et Word) et banque. Aucune clé, aucune autorisation. */
-  private async pack(): Promise<Buffer> {
+  private async pack(library = true): Promise<Buffer> {
     const s = this.s, z: Zippable = {}, red = (t: string) => s.vault.redact(t), json = (n: string, v: unknown) => { z[n] = strToU8(JSON.stringify(scrub(v, red))); }, raw = async (n: string, f: string) => { const b = await fs.readFile(f).catch(() => undefined); if (b) z[n] = [new Uint8Array(b), { level: /\.(json|jsonl)$/.test(n) ? 6 : 0 }]; };
     await s.store.flushAll(); const c = s.store.config; json('sauvegarde.json', { format: 2, version: s.host.version, date: Date.now() });
     json('config.json', { schema: c.schema, settings: c.settings, projects: c.projects, providers: c.providers });
@@ -31,18 +31,20 @@ export class Backup {
       json(`documents/${id}/meta.json`, { ...m, sauvegarde: { images: Object.fromEntries(pics) } });
     }
     json('banque.json', { v: 1, items: await s.bank.list() }); for (const f of await fs.readdir(s.bank.images()).catch(() => [])) await raw(`banque/${f}`, path.join(s.bank.images(), f));
+    // Fichiers joints : sans ceux de plus de 25 Mo, ni un texte qui contiendrait une clé.
+    if (library) for (const { id, file } of await s.library.kept(25e6, 400e6)) { const b = await fs.readFile(file).catch(() => undefined); if (!b) continue; const t = b.toString('latin1'); if (red(t) === t) z[`bibliotheque/${id}/${path.basename(file)}`] = [new Uint8Array(b), { level: 0 }]; }
     const u = await fs.readFile(s.store.p('usage.jsonl'), 'utf8').catch(() => ''); if (u) z['usage.jsonl'] = strToU8(u);
-    z['LISEZ-MOI.txt'] = strToU8('Sauvegarde Agent Studio : discussions, documents et banque de questions.\nLes clés API ne sont pas incluses. Après une restauration, ajoutez-les dans Réglages › Modèles.\nPour restaurer : Réglages › Données et mises à jour › Restaurer.');
+    z['LISEZ-MOI.txt'] = strToU8('Sauvegarde Agent MKDD : discussions, documents et banque de questions.\nLes clés API ne sont pas incluses. Après une restauration, ajoutez-les dans Réglages › Modèles.\nPour restaurer : Réglages › Données et mises à jour › Restaurer.');
     // Historique : conservé dans le fichier, sauf une copie de fichier qui contiendrait une clé.
     const walk = async (d: string) => { for (const e of await fs.readdir(d, { withFileTypes: true }).catch(() => [])) { const p = path.join(d, e.name); if (e.isDirectory()) { await walk(p); continue; } const b = await fs.readFile(p).catch(() => undefined), t = b?.toString('latin1'); if (b && red(t!) === t) z[path.relative(s.dir, p).split(path.sep).join('/')] = new Uint8Array(b); } }; await walk(s.store.p('sauvegardes'));
     const j = await fs.readFile(s.store.p('journal.jsonl'), 'utf8').catch(() => ''); if (j) z['journal.jsonl'] = strToU8(red(j));
     return Buffer.from(zipSync(z, { level: 6 }));
   }
-  async save() { const f = await this.s.host.saveAs(`agent-studio-sauvegarde-${new Date().toLocaleDateString('sv')}.zip`); if (!f) return null; await writeAtomic(f, await this.pack()); return f; }
+  async save() { const f = await this.s.host.saveAs(`agent-mkdd-sauvegarde-${new Date().toLocaleDateString('sv')}.zip`); if (!f) return null; await writeAtomic(f, await this.pack()); return f; }
 
   /** Lit une sauvegarde et dit ce qu'elle contient. Rien n'est encore modifié. */
   async inspect(): Promise<BackupInfo | null> {
-    const file = (await this.s.host.pickFiles({ name: 'Sauvegarde Agent Studio', extensions: ['zip'] }))[0]; if (!file) return null; const bad = (h: string) => new StudioError('backup', 'Ce fichier n’est pas une sauvegarde Agent Studio lisible.', h);
+    const file = (await this.s.host.pickFiles({ name: 'Sauvegarde Agent MKDD', extensions: ['zip'] }))[0]; if (!file) return null; const bad = (h: string) => new StudioError('backup', 'Ce fichier n’est pas une sauvegarde Agent MKDD lisible.', h);
     if ((await fs.stat(file)).size > MAX) throw bad('Il est trop volumineux.'); const b = new Uint8Array(await fs.readFile(file)); let z: Files, sum = 0;
     try { z = unzipSync(b, { filter: f => { if (!OK.test(f.name) || f.name.split('/').includes('..')) return false; sum += f.originalSize; if (sum > MAX) throw new Error('trop gros'); return true; } }); } catch { throw bad('Il est abîmé ou incomplet. Choisissez une autre sauvegarde.'); }
     const c = this.read<Config>(z, 'config.json'); if (!c || !Array.isArray(c.projects)) throw bad('Choisissez le fichier ZIP créé avec « Exporter ».'); if ((c.schema ?? 0) > SCHEMA) throw new StudioError('schema', 'Cette sauvegarde vient d’une version plus récente de l’application.', 'Installez la dernière version, puis recommencez.');
@@ -61,7 +63,7 @@ export class Backup {
     const s = this.s, op = this.opened.get(token); if (!op) throw new StudioError('backup', 'Choisissez de nouveau la sauvegarde.'); if (s.agent.running().length) throw new StudioError('busy', 'Une tâche est en cours.', 'Arrêtez-la ou attendez la fin, puis restaurez.');
     const { z } = op, c = this.read<Config>(z, 'config.json')!, cfg = s.store.config;
     // Copie de sécurité d'abord : cette restauration peut elle-même être défaite.
-    const dir = s.store.p('avant-restauration'), copy = path.join(dir, `avant-restauration-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.zip`); await writeAtomic(copy, await this.pack()); for (const f of (await fs.readdir(dir)).sort().slice(0, -3)) await fs.rm(path.join(dir, f), { force: true });
+    const dir = s.store.p('avant-restauration'), copy = path.join(dir, `avant-restauration-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.zip`); await writeAtomic(copy, await this.pack(false)); for (const f of (await fs.readdir(dir)).sort().slice(0, -3)) await fs.rm(path.join(dir, f), { force: true });
     const ids = new Map<string, string>(), sessions = this.sessions(z), docs = this.docs(z);
     for (const p of c.projects) if (p && typeof p.id === 'string' && (sessions.some(x => x.projectId === p.id) || docs.some(x => x.projectId === p.id) || (p.memory as any)?.length || p.instructions)) ids.set(p.id, (await this.project(p)).id);
     const orphan = [...sessions, ...docs].find(x => !ids.has(x.projectId)); if (orphan) { const p = await this.project({ id: uid('j'), name: 'Éléments restaurés', path: '', instructions: '', memory: [], createdAt: Date.now(), openedAt: 0 }); for (const x of [...sessions, ...docs]) if (!ids.has(x.projectId)) ids.set(x.projectId, p.id); }
@@ -79,13 +81,14 @@ export class Backup {
     for (const n of Object.keys(z).filter(k => k.startsWith('banque/'))) { const f = path.join(s.bank.images(), path.basename(n)); if (!existsSync(f)) await writeAtomic(f, Buffer.from(z[n])); }
     r.questions = await s.bank.merge(this.questions(z));
     if (!(await fs.stat(s.store.p('usage.jsonl')).catch(() => undefined)) && z['usage.jsonl']) await writeAtomic(s.store.p('usage.jsonl'), Buffer.from(z['usage.jsonl']));
+    for (const n of Object.keys(z)) if (n.startsWith('bibliotheque/')) { const [, id, name] = n.split('/'); await s.library.restore(id, name, z[n]); }
     if (o.settings && c.settings) this.settings(c, cfg), r.settings = true;
     if (sessions.length) cfg.settings.onboarded = cfg.settings.onboarded || !!cfg.settings.userName; await s.store.save(); await s.store.reload(); this.opened.clear();
     void s.journal.add({ kind: 'donnees', text: `Sauvegarde restaurée : ${r.sessions} discussions, ${r.documents} documents, ${r.questions} questions`, result: 'ok' }); return r;
   }
   /** Le nom, l'apparence et les limites. Jamais les clés, les autorisations ni le niveau d'accès. */
   private settings(c: Config, cfg: Config) {
-    const x: any = c.settings, y = cfg.settings, str = (k: 'appName' | 'userName' | 'school' | 'theme', n = 80) => { if (typeof x[k] === 'string' && x[k]) (y as any)[k] = x[k].slice(0, n); }; str('appName'); str('userName'); str('school', 160); if (['cahier', 'sousbois', 'ardoise', 'nuit', 'grenat', 'auto'].includes(x.theme)) str('theme');
+    const x: any = c.settings, y = cfg.settings, str = (k: 'appName' | 'userName' | 'school' | 'theme', n = 80) => { if (typeof x[k] === 'string' && x[k]) (y as any)[k] = x[k].slice(0, n); }; str('appName'); y.appName = renamed(y.appName); str('userName'); str('school', 160); if (['cahier', 'sousbois', 'ardoise', 'nuit', 'grenat', 'auto'].includes(x.theme)) str('theme');
     if (typeof x.logo === 'string' && x.logo.length < 3_000_000 && /^data:image\/(png|jpeg|webp|gif);base64,/.test(x.logo)) y.logo = x.logo; for (const k of ['taskUsd', 'monthUsd', 'taskTokens'] as const) if (x.budget?.[k] >= 0) y.budget[k] = Number(x.budget[k]); if (typeof x.team === 'boolean') y.team = x.team; if (typeof x.reduceMotion === 'boolean') y.reduceMotion = x.reduceMotion; if (x.quick && typeof x.quick === 'object') y.quick = { ...x.quick, ...y.quick };
   }
   /** Le même projet s'il existe encore, sinon un dossier neuf. */

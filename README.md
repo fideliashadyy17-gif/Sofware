@@ -1,10 +1,10 @@
-# Agent Studio
+# Agent MKDD
 
 Agent IA autonome pour Windows 10 et 11 : il planifie, code, exécute, vérifie, crée des sites et des examens, avec votre accord pour chaque action sensible.
 
 ## Installer
 
-1. Ouvrez l'onglet **Releases** du dépôt et téléchargez `Agent-Studio-Installation-x.y.z.exe`. Avant la première publication, le fichier se trouve dans **Actions** › dernière exécution réussie › **Agent-Studio-Installation**. Ensuite, l'application propose elle-même **Redémarrer pour mettre à jour**.
+1. Ouvrez l'onglet **Releases** du dépôt et téléchargez `Agent-MKDD-Installation-x.y.z.exe`. Avant la première publication, le fichier se trouve dans **Actions** › dernière exécution réussie › **Agent-MKDD-Installation**. Ensuite, l'application propose elle-même **Redémarrer pour mettre à jour**.
 2. Lancez-le. L'installateur n'est pas signé : si Windows affiche « Windows a protégé votre ordinateur », choisissez **Informations complémentaires**, puis **Exécuter quand même**.
 3. Indiquez votre nom, puis collez votre clé API ([Arena](https://platform.arena.ai/dashboard/keys), [OpenRouter](https://openrouter.ai/keys) ou un autre service). **Tester** vérifie la connexion, **Ajouter** l'enregistre.
 
@@ -20,7 +20,8 @@ Vos discussions, documents et réglages sont dans `%APPDATA%\Agent Studio\donnee
 
 ## Mini-fenêtre, documents et sauvegarde
 
-- **Mini-fenêtre** (`Ctrl Alt Espace`, modifiable dans **Réglages › Mini-fenêtre et alertes**) : elle s'ouvre par-dessus les autres logiciels. Agent Studio doit être ouvert, même réduit.
+- **Mini-fenêtre** (`Ctrl Alt Espace`, modifiable dans **Réglages › Mini-fenêtre et alertes**) : elle s'ouvre par-dessus les autres logiciels. Agent MKDD doit être ouvert, même réduit. Elle reste où vous la posez, à la taille que vous lui donnez.
+- **Bibliothèque** (menu de gauche) : tous les fichiers, images, audios et documents ajoutés ou créés. Recherchez, filtrez, ouvrez, réutilisez ou supprimez (corbeille de Windows, après confirmation).
 - **Retoucher un document** : surlignez un passage dans **Documents › Relire**, puis choisissez « Plus facile », « Plus difficile », « Refaire » ou écrivez une remarque. Rien ne change avant « Garder ». **Annuler** remet l'ancien texte.
 - **Banque de questions** : dans un document, **Ouvrir › Ajouter à la banque**. Dans l'onglet **Banque** (`Ctrl 7`), cherchez, cochez, puis composez un examen avec son corrigé.
 - **Sauvegarde** : **Réglages › Données et mises à jour**. Le fichier contient discussions, documents et banque, sans les clés API. Restaurer ajoute ce qui manque et n'efface rien.

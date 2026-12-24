@@ -9,7 +9,7 @@ export function accelerator(e: Press, char?: string): string | undefined {
   const k = e.code === 'Space' ? 'Space' : /^(F([1-9]|1\d|2[0-4]))$/.test(e.code) ? e.code : /^Digit(\d)$/.exec(e.code)?.[1] ?? (/^[A-Z]$/.test(c) ? c : undefined);
   return k && [e.ctrlKey && 'Control', e.altKey && 'Alt', e.shiftKey && 'Shift', k].filter(Boolean).join('+');
 }
-/** Déjà pris dans Agent Studio, ou par Windows et les logiciels courants. */
+/** Déjà pris dans Agent MKDD, ou par Windows et les logiciels courants. */
 const TAKEN = new Set(['Control+Shift+D', 'Control+Shift+P', 'Control+Shift+Space', 'Control+Shift+N', 'Control+Shift+T', 'Control+Shift+V', 'Control+Shift+S', 'Control+Shift+Z']);
 /** Explique pourquoi une combinaison ne convient pas. */
 export function problem(a: string): string | undefined {
