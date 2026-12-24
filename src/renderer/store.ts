@@ -76,15 +76,18 @@ export async function send(text = get().draft, attachments = get().attachments):
     if (text === get().draft) set({ draft: '', attachments: [] }); return true;
   } catch (e) { fail(e); if ((e as ApiError).code === 'no_key') set({ settingsTab: 'models' }); return false; } finally { sending = false; }
 }
+/** Tâches visées par Pause, Continuer et Arrêter : celle de la discussion ouverte, sinon toutes celles qui travaillent. */
+export const targets = (s: State) => (s.sessionId && s.running[s.sessionId] !== undefined ? [s.sessionId] : Object.keys(s.running));
+export const isHeld = (s: State) => { const l = targets(s); return !!l.length && l.every(id => s.pauses[id]); };
 export const stop = () => { const s = get(); const id = s.sessionId && s.running[s.sessionId] !== undefined ? s.sessionId : undefined; void attempt(() => call('agent.stop', id)); };
-export const pause = () => { const id = get().sessionId; if (id && get().running[id] !== undefined) void attempt(() => call('agent.pause', id)); };
-/** Reprend, avec la remarque écrite pendant la pause s'il y en a une. */
+export const pause = () => { const s = get(); for (const id of targets(s)) if (!s.pauses[id]) void attempt(() => call('agent.pause', id)); };
+/** Reprend. La remarque écrite pendant la pause ne part que vers la discussion ouverte. */
 let resuming = false;
 export async function resume() {
-  const s = get(), id = s.sessionId; if (!id || !s.pauses[id] || resuming) return; resuming = true; const { draft, attachments } = s;
-  await attempt(async () => { await call('agent.resume', id, draft, attachments); if (get().draft === draft) set({ draft: '', attachments: [] }); }); resuming = false;
+  const s = get(), ids = targets(s).filter(id => s.pauses[id]); if (!ids.length || resuming) return; resuming = true; const { draft, attachments } = s;
+  for (const id of ids) await attempt(async () => { if (id !== s.sessionId) return void await call('agent.resume', id); await call('agent.resume', id, draft, attachments); if (get().draft === draft) set({ draft: '', attachments: [] }); }); resuming = false;
 }
-export const togglePause = () => { const s = get(); if (s.sessionId && s.pauses[s.sessionId]) void resume(); else pause(); };
+export const togglePause = () => { if (isHeld(get())) void resume(); else pause(); };
 export async function setAccess(mode: AccessMode, folders?: string[], confirmed?: boolean) { await attempt(async () => { const a = await call('access.set', mode, folders, confirmed); set({ access: a }); toast({ ask: 'L’agent demande votre accord avant chaque action sensible.', partial: 'L’agent est libre dans les dossiers choisis.', full: 'Accès total activé.' }[a.mode], a.mode === 'full' ? 'info' : 'ok'); }); }
 /** Dans la mini-fenêtre, il n'y a pas de panneau : la grande fenêtre prend le relais. */
 export const show = (tab: Tab, more: Partial<State> = {}) => { if (MINI) void call('window.main', { session: get().sessionId ?? undefined, tab, docId: more.docId ?? undefined }).catch(() => {}); else set({ tab, panel: true, ...more }); };
