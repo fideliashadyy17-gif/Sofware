@@ -11,7 +11,7 @@ try {
   check(await m.evaluate(() => document.activeElement?.id === 'composer'), 'curseur prêt');
   await m.type('#composer', 'Dis bonjour'); await m.keyboard.press('Enter'); await mseen('Ceci est le modèle simulé'); await wait(400); check((await etat()).height === 600, 'la fenêtre grandit avec la réponse'); await snap('mini-reponse', 600);
   await p.bringToFront(); await seen('Dis bonjour'); check(true, 'la discussion apparaît aussi dans la grande fenêtre');
-  await m.bringToFront(); await mclick('Ouvrir dans Agent Studio'); await p.bringToFront(); await seen('Ceci est le modèle simulé'); check(true, 'poursuivre dans la grande fenêtre');
+  await m.bringToFront(); await mclick('Ouvrir dans Agent MKDD'); await p.bringToFront(); await seen('Ceci est le modèle simulé'); check(true, 'poursuivre dans la grande fenêtre');
   await m.bringToFront(); await mclick('Nouvelle demande (Ctrl+N)'); await wait(500); check((await etat()).height < 260, 'nouvelle demande : la fenêtre se réduit'); await m.keyboard.press('Escape'); await wait(300); check((await etat()).opened.includes('mini fermée'), 'Échap ferme la mini-fenêtre');
   // Notifications : rien quand on regarde, une seule quand on est ailleurs, clic utile.
   check(!(await etat()).notes.length, 'aucune notification quand on regarde l’application'); await api('banc.away', true); await m.type('#composer', 'montre l’accès'); await m.keyboard.press('Enter'); await m.waitForSelector('.ask'); await wait(400); let n = (await etat()).notes; check(n.length === 1 && /attend votre accord/.test(n[0].title) && !/essai\.txt/.test(n[0].body), 'accord attendu : prévenu, sans le détail'); await snap('mini-accord', 600);

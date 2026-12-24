@@ -22,7 +22,7 @@ else {
   app.on('window-all-closed', () => app.quit());
   // On enregistre tout et on arrête les programmes lancés avant de quitter.
   app.on('before-quit', e => { closing = true; if (disposed || !studio) return; e.preventDefault(); void Promise.race([studio.dispose(), new Promise(r => setTimeout(r, 4000))]).finally(() => { disposed = true; app.quit(); }); });
-  void app.whenReady().then(start).catch(e => { dialog.showErrorBox('Agent Studio', `L’application n’a pas pu démarrer.\n\n${e?.message ?? e}`); app.exit(1); });
+  void app.whenReady().then(start).catch(e => { dialog.showErrorBox('Agent MKDD', `L’application n’a pas pu démarrer.\n\n${e?.message ?? e}`); app.exit(1); });
 }
 
 async function start() {
@@ -68,7 +68,7 @@ function open() {
   // Fermer la grande fenêtre ferme l'application, même si la mini-fenêtre existe encore.
   w.on('closed', () => { mini?.destroy(); app.quit(); });
   w.on('close', e => {
-    if (!closing && studio?.agent.running().length) { const r = dialog.showMessageBoxSync(w, { type: 'question', buttons: ['Continuer le travail', 'Arrêter et quitter'], defaultId: 0, cancelId: 0, title: 'Agent Studio', message: 'Une tâche est en cours.', detail: 'Les fichiers déjà modifiés sont conservés et peuvent être annulés plus tard.' }); if (r === 0) return e.preventDefault(); }
+    if (!closing && studio?.agent.running().length) { const r = dialog.showMessageBoxSync(w, { type: 'question', buttons: ['Continuer le travail', 'Arrêter et quitter'], defaultId: 0, cancelId: 0, title: 'Agent MKDD', message: 'Une tâche est en cours.', detail: 'Les fichiers déjà modifiés sont conservés et peuvent être annulés plus tard.' }); if (r === 0) return e.preventDefault(); }
     try { writeFileSync(file, JSON.stringify({ ...w.getNormalBounds(), max: w.isMaximized() })); } catch { /* sans gravité */ }
   });
   void w.loadURL(ORIGIN + '/');

@@ -105,7 +105,7 @@ export async function renderDocx(spec: DocSpec, o: Opts): Promise<Buffer> {
   }
   const small = { font: SANS, size: 16, color: '6B7785' }, bullets = ['•', '–', '•'];
   const doc = new Document({
-    title: spec.title, creator: spec.author || spec.school || 'Agent Studio', description: kind,
+    title: spec.title, creator: spec.author || spec.school || 'Agent MKDD', description: kind,
     styles: { default: { document: { run: { font: SERIF, size: 22, color: '1C2733', language: { value: spec.lang === 'fr' ? 'fr-FR' : 'en-GB' } }, paragraph: { spacing: { after: 130, line: 288 } } }, heading1: { run: { font: HEAD, size: 36, color: '14202B', bold: true }, paragraph: { spacing: { before: 320, after: 200 }, border: { bottom: { style: BorderStyle.SINGLE, size: 12, color: a, space: 4 } }, keepNext: true } }, heading2: { run: { font: HEAD, size: 27, color: '14202B', bold: true }, paragraph: { spacing: { before: 280, after: 110 }, keepNext: true } } } },
     numbering: { config: [{ reference: 'puce', levels: [0, 1, 2].map(level => ({ level, format: LevelFormat.BULLET, text: bullets[level], alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360 * (level + 1), hanging: 240 } }, run: { color: a } } })) }, { reference: 'num', levels: [0, 1, 2].map(level => ({ level, format: level === 1 ? LevelFormat.LOWER_LETTER : LevelFormat.DECIMAL, text: `%${level + 1}.`, alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360 * (level + 1), hanging: 320 } }, run: { color: a, bold: true } } })) }] },
     sections: [{ properties: { titlePage: wantsCover(spec), page: { size: { width: mm(210), height: mm(297) }, margin: { top: mm(21), bottom: mm(20), left: mm(18), right: mm(18), header: mm(9), footer: mm(9) } } },

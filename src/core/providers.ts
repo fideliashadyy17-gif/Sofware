@@ -40,7 +40,7 @@ export const networkError = (p: { name: string }) => new StudioError('network', 
 
 const headersFor = (p: { kind: string; baseUrl: string }, key: string): Record<string, string> => p.kind === 'anthropic'
   ? { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' }
-  : { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...(p.baseUrl.includes('openrouter.ai') ? { 'X-Title': 'Agent Studio' } : {}) };
+  : { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}), ...(p.baseUrl.includes('openrouter.ai') ? { 'X-Title': 'Agent MKDD' } : {}) };
 
 // ── Conversion des messages ──
 const oaParts = (c: Part[], img: boolean) => c.every(x => x.type === 'text') || !img

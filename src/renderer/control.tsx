@@ -63,4 +63,4 @@ export function useSplash(ready: boolean) {
   useEffect(() => { if (over) return; const f = () => end(true), t = setTimeout(f, 1150); addEventListener('pointerdown', f); addEventListener('keydown', f); return () => { clearTimeout(t); removeEventListener('pointerdown', f); removeEventListener('keydown', f); }; }, [over]);
   return !ready || !over;
 }
-export const Splash = () => <div className="splash" role="status" aria-label="Ouverture"><div className="drag" /><i className="margin" /><div className="sign"><Logo src={seen('logo') || undefined} size={52} /><b>{seen('nom') || 'Agent Studio'}</b></div></div>;
+export const Splash = () => <div className="splash" role="status" aria-label="Ouverture"><div className="drag" /><i className="margin" /><div className="sign"><Logo src={seen('logo') || undefined} size={52} /><b>{(seen('nom') || 'Agent MKDD').replace(/^Agent Studio$/, 'Agent MKDD')}</b></div></div>;

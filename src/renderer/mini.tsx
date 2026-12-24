@@ -26,9 +26,9 @@ export function Mini() {
     addEventListener('keydown', key); addEventListener('dragover', over); addEventListener('drop', drop); return () => { removeEventListener('keydown', key); removeEventListener('dragover', over); removeEventListener('drop', drop); };
   }, []);
   if (!s.ready) return <div className="mini" ref={box}>{s.fatal && <p className="sub">{s.fatal}</p>}</div>;
-  if (!s.settings.onboarded) return <div className="mini" ref={box}><div className="mini-first"><p>Terminez d’abord l’installation dans la grande fenêtre.</p><Button kind="main" onClick={() => void call('window.main')}>Ouvrir Agent Studio</Button></div></div>;
+  if (!s.settings.onboarded) return <div className="mini" ref={box}><div className="mini-first"><p>Terminez d’abord l’installation dans la grande fenêtre.</p><Button kind="main" onClick={() => void call('window.main')}>Ouvrir Agent MKDD</Button></div></div>;
   return <MotionConfig reducedMotion={s.settings.reduceMotion ? 'always' : 'user'}><div className={`mini ${tall ? 'tall' : ''}`} ref={box}>
     <header><Logo src={s.settings.logo} size={18} /><b>{s.sessions.find(x => x.id === s.sessionId)?.title ?? s.settings.appName}</b><small>{project(s)?.name}{m && `, ${m.name ?? m.id}`}</small>
-      {s.sessionId && <Icon label="Nouvelle demande (Ctrl+N)" onClick={newSession}><SquarePen size={16} /></Icon>}{busy && <button type="button" className="stop" onClick={stop}>Arrêter</button>}<Icon label="Ouvrir dans Agent Studio" onClick={() => void call('window.main', { session: s.sessionId ?? undefined })}><Maximize2 size={16} /></Icon><Icon label="Fermer (Échap)" onClick={hide}><X size={16} /></Icon></header>
+      {s.sessionId && <Icon label="Nouvelle demande (Ctrl+N)" onClick={newSession}><SquarePen size={16} /></Icon>}{busy && <button type="button" className="stop" onClick={stop}>Arrêter</button>}<Icon label="Ouvrir dans Agent MKDD" onClick={() => void call('window.main', { session: s.sessionId ?? undefined })}><Maximize2 size={16} /></Icon><Icon label="Fermer (Échap)" onClick={hide}><X size={16} /></Icon></header>
     <Chat mini />{s.preview && <PreviewDialog />}{s.speechSetup && <SpeechSetup />}{s.audio && <AudioDialog />}<Toasts /></div></MotionConfig>;
 }

@@ -1,6 +1,6 @@
 appId: studio.agent.app
-productName: Agent Studio
-copyright: Agent Studio
+productName: Agent MKDD
+copyright: Agent MKDD
 directories: { output: dist, buildResources: resources }
 files: [out/main/**, out/ui/**, package.json]
 asar: true
@@ -18,15 +18,17 @@ electronFuses:
 win:
   target: [{ target: nsis, arch: [x64] }]
   icon: resources/icon.png
+  # Nom interne du programme, inchangé : les raccourcis épinglés et la mise à jour depuis « Agent Studio » continuent de fonctionner.
+  executableName: Agent Studio
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: Agent Studio
+  shortcutName: Agent MKDD
   installerLanguages: [fr_FR, en_US]
   # Désinstaller ou mettre à jour ne supprime jamais les données de l'utilisateur.
   deleteAppDataOnUninstall: false
-  artifactName: Agent-Studio-Installation-${version}.${ext}
+  artifactName: Agent-MKDD-Installation-${version}.${ext}
 publish: { provider: github, owner: fideliashadyy17-gif, repo: Sofware }

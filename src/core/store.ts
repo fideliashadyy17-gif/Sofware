@@ -20,7 +20,7 @@ export interface Config {
 export const DEFAULTS: Config = {
   schema: SCHEMA,
   settings: {
-    appName: 'Agent Studio', theme: 'auto', reduceMotion: false, userName: '', school: '',
+    appName: 'Agent MKDD', theme: 'auto', reduceMotion: false, userName: '', school: '',
     model: { providerId: 'arena', model: 'arena-auto' }, team: true, maxSteps: 80,
     budget: { taskUsd: 2, monthUsd: 20, taskTokens: 2_000_000 },
     voice: { engine: 'windows', lang: 'fr-FR', model: 'whisper-1' }, onboarded: false,
@@ -31,6 +31,9 @@ export const DEFAULTS: Config = {
   ],
   projects: [], grants: [], mcp: [], accounts: {}, access: { mode: 'ask', folders: [] },
 };
+
+/** Ancien nom par défaut de l'application. Un nom choisi par l'utilisateur n'est jamais touché. */
+export const renamed = (n: string) => (n.trim() === 'Agent Studio' ? DEFAULTS.settings.appName : n);
 
 /** Données de l'utilisateur, hors du dossier d'installation : une mise à jour n'y touche jamais. */
 export class Store {
@@ -59,6 +62,7 @@ export class Store {
       settings: { ...d.settings, ...c.settings, budget: { ...d.settings.budget, ...c.settings?.budget }, voice: { ...d.settings.voice, ...c.settings?.voice } },
       providers: [...d.providers.map(b => ({ ...b, ...c.providers?.find(p => p.id === b.id), baseUrl: b.baseUrl })), ...(c.providers ?? []).filter(p => !d.providers.some(b => b.id === p.id))],
     };
+    this.config.settings.appName = renamed(this.config.settings.appName);
     await writeAtomic(this.p('config.bak.json'), JSON.stringify(this.config, null, 1));
   }
 

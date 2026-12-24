@@ -7,7 +7,7 @@ const COMMIT = '96ec4d9823e9d0211944172da35f9f29134af990', src = path.resolve('o
 const ALL = ['rapide', 'courante', 'compatible'];
 /** Sans AVX, le moteur d'origine calcule nombre par nombre. Ce passage en 128 bits le rend environ six fois plus rapide, avec le même résultat. */
 const SSE = `#elif defined(__SSSE3__) || defined(GGML_SSE42)
-    // Agent Studio : 128 bits, pour les processeurs sans AVX.
+    // Agent MKDD : 128 bits, pour les processeurs sans AVX.
     const __m128i low = _mm_set1_epi8(0x0F), bit = _mm_set1_epi8(0x10), one = _mm_set1_epi16(1);
     const __m128i pick = _mm_set1_epi64x((long long) 0x8040201008040201ULL), spread = _mm_set_epi8(1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0);
     __m128 acc = _mm_setzero_ps();

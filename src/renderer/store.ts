@@ -15,14 +15,14 @@ export interface State {
   projectId: string; sessionId: string | null; items: Item[]; plan: PlanTask[]; usage: Usage; run: Usage;
   running: Record<string, string>; pauses: Record<string, PauseState>; clocks: Record<string, { t0: number; idle: number; since?: number }>; access: Access; askFull: boolean; permissions: PermissionRequest[]; questions: Question[];
   tab: Tab; panel: boolean; sidebar: boolean; settingsTab: SettingsTab | null; palette: boolean; projectDialog: 'new' | 'edit' | null; docId: string | null; file: string | null;
-  filesTick: number; docsTick: number; bankTick: number; backup: BackupInfo | null; changesTick: number; procs: Record<string, ProcView>; toasts: Toast[]; update: UpdateState;
+  filesTick: number; docsTick: number; bankTick: number; libTick: number; /** La bibliothèque remplace la discussion à l'écran. */ library: boolean; backup: BackupInfo | null; changesTick: number; procs: Record<string, ProcView>; toasts: Toast[]; update: UpdateState;
   draft: string; attachments: Attachment[]; dirtyFile: boolean;
   dictation: { phase: 'starting' | 'on' | 'finishing'; pending: number; silent: boolean; device: string; failed?: boolean } | null; /** Transcription en cours : secondes écoulées, estimées, maximum. */ speechWork: { s: number; of?: number; max: number } | null; audio: { state: 'record' | 'reading'; name: string } | { state: 'review'; name: string; pcm: Int16Array; /** Dictée gardée : le texte ira dans la zone de saisie. */ dictated?: boolean; error?: SpeechError } | null; speechSetup: boolean; speechDl: { id: 'base' | 'small'; done: number } | null; speechTick: number;
   action: { kind: 'exam' | 'site' | 'audio' } | { kind: 'pdf'; name: string; atts?: Attachment[] } | null; preview: Attachment | null; capture: 'screen' | 'camera' | null; reading: string | null;
 }
 export const useApp = create<State>(() => ({
   ready: false, version: '', windows: true, encryption: true, settings: null as any, providers: [], projects: [], sessions: [], connectors: [], mcp: [], mcpStates: {}, projectId: '', sessionId: null, items: [], plan: [], usage: zero, run: zero,
-  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, bankTick: 0, backup: null, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, speechWork: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, action: null, preview: null, capture: null, reading: null,
+  running: {}, pauses: {}, clocks: {}, access: { mode: 'ask', folders: [] }, askFull: false, permissions: [], questions: [], tab: 'plan', panel: false, sidebar: true, settingsTab: null, palette: false, projectDialog: null, docId: null, file: null, filesTick: 0, docsTick: 0, bankTick: 0, libTick: 0, library: false, backup: null, changesTick: 0, procs: {}, toasts: [], update: { status: 'idle' }, draft: '', attachments: [], dirtyFile: false, dictation: null, speechWork: null, audio: null, speechSetup: false, speechDl: null, speechTick: 0, action: null, preview: null, capture: null, reading: null,
 }));
 export const set = useApp.setState, get = useApp.getState;
 
@@ -59,16 +59,16 @@ export async function openProject(id: string) { if (id !== get().projectId && !l
 let wanted = '';
 export async function openSession(id: string) {
   const m = get().sessions.find(x => x.id === id); if (m && m.projectId !== get().projectId && !leaveFile()) return; wanted = id;
-  await attempt(async () => { const s = await call('session.get', id); if (wanted !== id) return; buf.clear(); const change = s.projectId !== get().projectId; set({ sessionId: id, items: s.items, plan: s.plan, usage: s.usage, run: zero, ...(change ? { projectId: s.projectId, docId: null, file: null, dirtyFile: false } : {}) }); if (change) await loadProcs(); });
+  await attempt(async () => { const s = await call('session.get', id); if (wanted !== id) return; buf.clear(); set({ library: false }); const change = s.projectId !== get().projectId; set({ sessionId: id, items: s.items, plan: s.plan, usage: s.usage, run: zero, ...(change ? { projectId: s.projectId, docId: null, file: null, dirtyFile: false } : {}) }); if (change) await loadProcs(); });
 }
-export const newSession = () => { wanted = ''; set({ sessionId: null, items: [], plan: [], usage: zero, run: zero }); document.querySelector<HTMLTextAreaElement>('#composer')?.focus(); };
+export const newSession = () => { wanted = ''; set({ library: false, sessionId: null, items: [], plan: [], usage: zero, run: zero }); document.querySelector<HTMLTextAreaElement>('#composer')?.focus(); };
 export async function removeSession(id: string) { await attempt(async () => { await call('session.remove', id); set(s => ({ sessions: s.sessions.filter(x => x.id !== id) })); if (get().sessionId === id) newSession(); }); }
 
 /** Sans clé, on ouvre les réglages au lieu de perdre ce qui vient d'être préparé. */
 export const hasKey = () => { const s = get(); if (s.providers.find(p => p.id === s.settings.model.providerId)?.hasKey) return true; toast('Ajoutez d’abord votre clé API.', 'info', 'Ce que vous avez préparé reste ouvert.'); set({ settingsTab: 'models' }); return false; };
 let sending = false;
 export async function send(text = get().draft, attachments = get().attachments): Promise<boolean> {
-  const s = get(); if (s.sessionId && s.pauses[s.sessionId]) { await resume(); return true; } if (sending || (!text.trim() && !attachments.length) || (s.sessionId && s.running[s.sessionId] !== undefined)) return false; sending = true;
+  const s = get(); if (s.sessionId && s.pauses[s.sessionId]) { await resume(); return true; } if (sending || (!text.trim() && !attachments.length) || (s.sessionId && s.running[s.sessionId] !== undefined)) return false; sending = true; set({ library: false });
   try {
     let id = s.sessionId; const made = !id;
     if (!id) { const m = await call('session.create', s.projectId); id = m.id; wanted = id; set({ sessionId: id, items: [], plan: [], usage: zero, run: zero }); }
@@ -113,6 +113,7 @@ function listen() {
       case 'questionDone': set({ questions: s.questions.filter(p => p.id !== d.id) }); break;
       case 'changes': set({ changesTick: s.changesTick + 1 }); break;
       case 'files': if (d.projectId === s.projectId) set({ filesTick: s.filesTick + 1 }); break;
+      case 'library': set({ libTick: s.libTick + 1 }); break;
       case 'bank': set({ bankTick: s.bankTick + 1 }); break;
       case 'document': if (d.projectId === s.projectId) set({ docsTick: s.docsTick + 1 }); break;
       case 'preview': if (d.projectId === s.projectId) auto('preview'); break;

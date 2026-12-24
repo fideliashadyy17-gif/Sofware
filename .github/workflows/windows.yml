@@ -1,5 +1,5 @@
 # Tests à chaque envoi. Sur « main » : nouveau numéro, tests, construction, puis publication seulement si tout a réussi.
-name: Agent Studio
+name: Agent MKDD
 on:
   push:
     branches: [main, 'arena/**']
@@ -106,12 +106,29 @@ jobs:
       # Le fichier publié est exactement celui qui vient d'être essayé.
       - uses: actions/upload-artifact@v4
         with:
-          name: Agent-Studio-Installation
+          name: Agent-MKDD-Installation
           retention-days: 14
           path: |
             dist/*.exe
             dist/*.blockmap
             dist/latest.yml
+  mini-fenetre:
+    # Vraie souris, écran réglé à 100 %, 125 % puis 150 % : la mini-fenêtre doit rester immobile et entière.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions: { contents: read, checks: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci --ignore-scripts && node node_modules/electron/install.js
+        shell: bash
+      - run: node scripts/build.mjs && node scripts/build.mjs --harness
+        shell: bash
+      - run: node scripts/mini-dpi.mjs node_modules/electron/dist/electron.exe electron
+      - if: always()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: node scripts/publish-shots.mjs captures windows
   interface:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -143,14 +160,14 @@ jobs:
         run: node scripts/publish-shots.mjs captures word
   publication:
     # Sauté dès qu'un essai échoue. Hors de « main » ou verrou fermé : contrôle les fichiers sans rien publier.
-    needs: [version, installateur, interface, word]
+    needs: [version, installateur, mini-fenetre, interface, word]
     runs-on: ubuntu-latest
     permissions: { contents: write }
     env: { NUMERO: '${{ needs.version.outputs.numero }}' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: Agent-Studio-Installation, path: dist }
+        with: { name: Agent-MKDD-Installation, path: dist }
       - name: Fichiers à publier
         run: |
           node -e "import('./scripts/release.mjs').then(m => m.checkFiles('dist', process.env.NUMERO))"
@@ -174,7 +191,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v4
-        with: { name: Agent-Studio-Installation, path: dist }
+        with: { name: Agent-MKDD-Installation, path: dist }
       - shell: bash
         run: node scripts/build.mjs && node scripts/release.mjs previous dist-old "$NUMERO"
       - run: node scripts/win-e2e.mjs github
