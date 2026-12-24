@@ -3,6 +3,9 @@ using System; using System.Diagnostics; using System.Runtime.InteropServices; us
 static class P {
   [StructLayout(LayoutKind.Sequential)] struct R { public int l, t, r, b; }
   [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct DM { [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string n; public short sv, dv, size, extra; public int fields, px, py, orient, fix; public short color, duplex, yres, tt, coll; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string form; public short log; public int bits, w, h, flags, freq, a, b, c, d, e, f, g, i; }
+  struct PT { public int x, y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(PT p);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   delegate bool E(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr v);
   [DllImport("user32.dll")] static extern bool EnumWindows(E f, IntPtr l);
@@ -40,7 +43,7 @@ static class P {
     if (a[0] == "suivre") {
       for (int i = 0; i < I(a[2]); i++) { string o = "-"; EnumWindows(delegate(IntPtr h, IntPtr x) { uint pid; GetWindowThreadProcessId(h, out pid); if (!IsWindowVisible(h) || (GetWindowLong(h, -20) & 8) == 0) return true; try { if (Process.GetProcessById((int)pid).ProcessName != a[1]) return true; } catch { return true; } R r; GetWindowRect(h, out r); if (r.r - r.l < 200) return true; o = r.l + " " + r.t + " " + (r.r - r.l) + " " + (r.b - r.t) + " " + GetDpiForWindow(h); return false; }, IntPtr.Zero); Console.WriteLine(o); if (i + 1 < I(a[2])) Thread.Sleep(I(a[3])); } return 0;
     }
-    if (a[0] == "glisser") { int x = I(a[1]), y = I(a[2]), u = I(a[3]), v = I(a[4]); SetCursorPos(x, y); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(150); mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(120); for (int i = 1; i <= 25; i++) { SetCursorPos(x + (u - x) * i / 25, y + (v - y) * i / 25); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(16); } Thread.Sleep(120); mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); return 0; }
+    if (a[0] == "glisser") { int x = I(a[1]), y = I(a[2]), u = I(a[3]), v = I(a[4]); /* une vraie souris arrive en glissant */ for (int i = 12; i >= 0; i--) { SetCursorPos(x - i * 5, y + i * 3); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(20); } Thread.Sleep(250); { IntPtr h = WindowFromPoint(new PT { x = x, y = y }); uint pid; GetWindowThreadProcessId(h, out pid); Console.WriteLine(Process.GetProcessById((int)pid).ProcessName + " zone " + SendMessage(h, 0x84, IntPtr.Zero, new IntPtr((y << 16) | (x & 0xffff)))); } mouse_event(2, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(120); for (int i = 1; i <= 25; i++) { SetCursorPos(x + (u - x) * i / 25, y + (v - y) * i / 25); mouse_event(1, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(16); } Thread.Sleep(120); mouse_event(4, 0, 0, 0, UIntPtr.Zero); Thread.Sleep(200); return 0; }
     return 2;
   }
 }
