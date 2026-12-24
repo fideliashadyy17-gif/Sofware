@@ -107,7 +107,7 @@ export function createApi(s: Studio) {
     /** Paquet chiffré à montrer en QR. Les clés n'en sortent jamais en clair. */
     'transfer.make': async (o: { connectors?: boolean } = {}) => {
       const services = cfg().providers.flatMap(p => { const key = s.vault.get(`key:${p.id}`); return key && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(p.baseUrl) ? [{ id: p.id, name: p.name, kind: p.kind, baseUrl: p.baseUrl, service: p.service, builtin: p.builtin, key, model: cfg().settings.model.providerId === p.id ? cfg().settings.model.model : p.models[0]?.id }] : []; });
-      if (!services.length) throw new StudioError('no_key', 'Aucune clé à transférer.', 'Ajoutez d’abord une API.');
+      if (!services.length) throw new StudioError('no_key', 'Aucune clé à transférer.', cfg().providers.some(p => s.vault.get(`key:${p.id}`)) ? 'Vos API tournent sur cet ordinateur : un téléphone ne peut pas les joindre.' : 'Ajoutez d’abord une API.');
       const tokens = o.connectors ? s.connectors().flatMap(c => { const t = s.vault.get(`conn:${c.id}`); return t ? [{ id: c.id, token: t, account: c.account }] : []; }) : [];
       const r = await seal({ services, tokens, model: cfg().settings.model }); void s.journal.add({ kind: 'transfert', text: `Clés préparées pour un téléphone : ${[...services.map(x => x.name), ...tokens.map(x => x.id)].join(', ')}`, result: 'info' });
       return { ...r, names: [...services.map(x => x.name), ...tokens.map(x => ({ github: 'GitHub', vercel: 'Vercel', supabase: 'Supabase' })[x.id])] };
