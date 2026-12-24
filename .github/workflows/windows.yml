@@ -4,6 +4,8 @@ on:
   push:
     branches: [main, 'arena/**']
     paths-ignore: ['**.md']
+  # Bouton « Run workflow » sur main : republie la même application, par exemple après l'ajout de la clé Android.
+  workflow_dispatch:
 permissions:
   contents: read
 # Deux validations rapprochées passent l'une après l'autre : jamais deux fois le même numéro.
